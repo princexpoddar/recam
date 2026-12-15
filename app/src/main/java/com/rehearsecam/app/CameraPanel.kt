@@ -259,6 +259,11 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
             "30 fps" to CameraCommand.SetFps(30), "60 fps" to CameraCommand.SetFps(60),
             "Low-light boost" to CameraCommand.LowLightBoost(true), "Six photos" to null) +
             (controls.camera?.profile?.modes.orEmpty()).map { it.name to CameraCommand.SetMode(it) }
+        var secondPerson by remember(perception) { mutableStateOf(perception.logSecondPerson) }
+        FilterChip(secondPerson,onClick = {
+            secondPerson = !secondPerson
+            perception.logSecondPerson = secondPerson
+        },label = { Text("Log second person for evaluation") })
         Text("Measured tracking · ${"%.1f".format(observationHz)} Hz")
         controls.camera?.let { bound ->
             Text(ContractJson.json.encodeToString(DeviceProfile.serializer(), bound.profile))

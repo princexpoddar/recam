@@ -42,7 +42,7 @@ The Android 14 emulator completed a CameraX recording with audio, two reframed e
 
 ## Contract-change requests
 
-R2 is wired from mode policy to CameraX. Recording applies the latest requested stabilization if the camera advertises support.
+R2 is wired from mode policy to CameraX. Recording applies the latest requested stabilization if the camera advertises support. For R3, Camera controls can opt into recording a second person's image and world landmarks in `otherPoses` and `otherPosesWorld`. Both are empty by default. Track B can feed these to subject lock and union verification without changing the Android logger.
 
 ### Track A handoff
 

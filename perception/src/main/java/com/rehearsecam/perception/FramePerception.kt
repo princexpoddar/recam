@@ -36,10 +36,15 @@ class FramePerception(private val context: Context) : AutoCloseable {
         if (graphics < 0x30001 || android.os.Build.HARDWARE in setOf("ranchu","goldfish")) return load(options(Delegate.CPU))
         return try { load(options(Delegate.GPU)) } catch (e: RuntimeException) { load(options(Delegate.CPU)) }
     }
-    private val poseTask = lazy { model("pose") { base ->
+    @Volatile var logSecondPerson = false
+    private fun poseModel(count: Int) = lazy { model("pose") { base ->
         PoseLandmarker.createFromOptions(context, PoseLandmarker.PoseLandmarkerOptions.builder()
-            .setBaseOptions(base).setRunningMode(RunningMode.VIDEO).build())
+            .setBaseOptions(base).setNumPoses(count).setRunningMode(RunningMode.VIDEO).build())
     } }
+    private val poseTask = poseModel(1)
+    private val duetTask = poseModel(2)
+    private var additionalPoses = emptyList<List<Lm>>()
+    private var additionalWorlds = emptyList<List<Lm>>()
     private val handTask = lazy { model("gesture") { base ->
         GestureRecognizer.createFromOptions(context, GestureRecognizer.GestureRecognizerOptions.builder()
             .setBaseOptions(base).setNumHands(2).setRunningMode(RunningMode.VIDEO).build())
@@ -86,7 +91,11 @@ class FramePerception(private val context: Context) : AutoCloseable {
         val mp = BitmapImageBuilder(upright).build()
         try {
             if (runPose) {
-                val result = poseTask.value.detectForVideo(mp, time)
+                val result = (if (logSecondPerson) duetTask else poseTask).value.detectForVideo(mp,time)
+                additionalPoses = result.landmarks().drop(1).map { points -> points.map(::landmark) }
+                additionalWorlds = result.worldLandmarks().drop(1).map { points ->
+                    points.map { Lm(it.x(),it.y(),it.z(),it.visibility().orElse(1f)) }
+                }
                 pose = result.landmarks().firstOrNull()?.map(::landmark)
                 world = result.worldLandmarks().firstOrNull()?.map { Lm(it.x(), it.y(), it.z(), it.visibility().orElse(1f)) }
                 lastPose = time
@@ -146,7 +155,8 @@ class FramePerception(private val context: Context) : AutoCloseable {
             lowHandContrast = q.handContrast?.let { it < .08f } == true
             contrast = q.contrast
             val obs = FrameObs(image.imageInfo.timestamp, zoom, front, pose, world, hands, face,
-                q.luma, q.chroma, q.sharpness, imu.read(), audio?.latest, mask)
+                q.luma, q.chroma, q.sharpness, imu.read(), audio?.latest, mask,
+                otherPoses = additionalPoses, otherPosesWorld = additionalWorlds)
             if (!updates.tryEmit(obs)) runBlocking { updates.emit(obs) }
         } finally {
             mp.close()
@@ -164,6 +174,7 @@ class FramePerception(private val context: Context) : AutoCloseable {
 
     override fun close() {
         if (poseTask.isInitialized()) poseTask.value.close()
+        if (duetTask.isInitialized()) duetTask.value.close()
         if (handTask.isInitialized()) handTask.value.close()
         if (faceTask.isInitialized()) faceTask.value.close()
         if (segmenter.isInitialized()) segmenter.value.close()

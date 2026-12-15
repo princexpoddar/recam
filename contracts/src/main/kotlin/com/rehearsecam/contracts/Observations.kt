@@ -61,4 +61,6 @@ data class FrameObs(
     val audio: AudioObs?,       // null when audio analysis is off
     val subjectMask: NormRect? = null, // segmenter bbox (Travel keep-clear)
     val recordedLandscape: Boolean? = null, // encoded media orientation, filled during review
+    val otherPoses: List<List<Lm>> = emptyList(),
+    val otherPosesWorld: List<List<Lm>> = emptyList(),
 )

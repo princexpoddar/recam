@@ -41,7 +41,8 @@ class DetectorsTest {
 
     @Test fun cameraLevelToleranceAndSpeechRearm() {
         val base = gen.generate(checkNotNull(Scenarios.byName("clean"))).frames.first()
-        for ((mode, tolerance) in com.rehearsecam.contracts.LevelMode.entries.map { it to it.toleranceDegrees.toFloat() }) {
+        for (mode in com.rehearsecam.contracts.LevelMode.entries) {
+            val tolerance = mode.toleranceDegrees.toFloat()
             val spec = ShotSpec(Profile.TALK,emptyList(),emptyMap(),false,levelMode=mode)
             val framing = Framing(spec)
             var tick = 0L

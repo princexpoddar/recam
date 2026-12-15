@@ -60,7 +60,9 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val controls = rememberCameraControls(stage !in listOf(IDLE, REVIEW), session)
     BackHandler(enabled = stage != IDLE) {
-        if (stage == CAPTURE) { if (!controls.busy) controls.stop() } else session.finish()
+        if (!controls.busy) {
+            if (stage == CAPTURE) controls.stop() else session.finish()
+        }
     }
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -133,9 +135,9 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
                     REVIEW -> "Another take"
                 })
             }
-            if (stage !in listOf(IDLE, CAPTURE)) OutlinedButton(onClick = session::finish) { Text("End session") }
+            if (stage !in listOf(IDLE, CAPTURE)) OutlinedButton(enabled = !controls.busy, onClick = session::finish) { Text("End session") }
             session.archive?.let {
-                if (stage == IDLE) ArchivePanel(it)
+                if (stage == IDLE) ArchivePanel(it, session::rankTakes)
                 it.error.collectAsState().value?.let { message -> Text(message) }
             }
         }

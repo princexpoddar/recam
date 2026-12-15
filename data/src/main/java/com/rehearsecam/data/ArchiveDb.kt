@@ -32,6 +32,10 @@ import androidx.room.*
     @Upsert fun plan(row: RehearsalPlan)
     @Upsert fun metric(row: MetricSample)
     @Insert fun event(row: Event)
+    @Query("SELECT * FROM Photo WHERE sessionId=:id AND qualityScore IS NOT NULL ORDER BY rowid DESC")
+    fun selectedPhotos(id: String): List<Photo>
+    @Query("SELECT * FROM Event WHERE takeId=:takeId ORDER BY tStartMs") fun issues(takeId: String): List<Event>
+    @Query("SELECT * FROM Report WHERE takeId=:takeId") fun takeReport(takeId: String): Report?
     @Upsert fun photo(row: Photo)
     @Query("UPDATE Photo SET qualityScore=:score,reasonsJson=:reason WHERE uri=:uri")
     fun rankPhoto(uri: String, score: Float, reason: String)

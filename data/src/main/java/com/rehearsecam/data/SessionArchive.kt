@@ -45,7 +45,7 @@ class SessionArchive(private val context: Context) : AutoCloseable {
         val id = take?.id ?: return
         if (videoTimeNs != null) takeWriter?.appendLine(ContractJson.encodeFrame(obs.copy(tNanos = videoTimeNs)))
         val start = firstFrame ?: obs.tNanos.also { firstFrame = it }
-        val ms = (obs.tNanos-start)/1_000_000
+        val ms = (videoTimeNs ?: (obs.tNanos-start))/1_000_000
         val box = decision.envelope
         dao.metric(MetricSample(id, ms, obs.pose?.takeIf { it.isNotEmpty() }?.let { points ->
             points.count { it.visibility >= .4f && it.x in 0f..1f && it.y in 0f..1f }.toFloat()/points.size
@@ -112,7 +112,7 @@ class SessionArchive(private val context: Context) : AutoCloseable {
             dao.clearTakeEvents(row.id)
             report.issues.forEach { dao.event(Event(takeId=row.id,tStartMs=it.startMs,tEndMs=it.endMs,code=it.code,
                 part=it.part,severity=it.severity.name,detailJson="{}")) }
-            frames.forEach { f -> f.audio?.let { dao.audio(row.id,(f.tNanos-frames.first().tNanos)/1_000_000,it.rmsDb) } }
+            frames.forEach { f -> f.audio?.let { dao.audio(row.id,(offsetNs+f.tNanos-frames.first().tNanos)/1_000_000,it.rmsDb) } }
         }
     }
     private fun File.outputStreamAppend() = java.io.FileOutputStream(this,true).bufferedWriter()
@@ -126,6 +126,14 @@ class SessionArchive(private val context: Context) : AutoCloseable {
         dao.photo(Photo(UUID.randomUUID().toString(), id, uri.toString(), mode.name, zoom, null, null))
     }
     fun rankPhoto(uri: Uri, rank: RankedPhoto) = dao.rankPhoto(uri.toString(),rank.score,ContractJson.json.encodeToString(listOf(rank.reason)))
+    fun selectedPhotos(session: String) = dao.selectedPhotos(session)
+    fun takeReview(take: Take): TakeReport? {
+        val report = dao.takeReport(take.id) ?: return null
+        val scores = ContractJson.json.decodeFromString<Map<String,Float>>(report.scoresJson)
+        if (scores.isEmpty()) return null
+        val issues = dao.issues(take.id).map { Issue(it.tStartMs,it.tEndMs,it.code,it.part,Priority.valueOf(it.severity)) }
+        return TakeReport(scores,issues,null,report.recommendation,take.inMs,take.outMs,take.takeScore)
+    }
     fun takes(session: String) = dao.takes(session)
     fun hasTakeLog(id: String) = file(id).exists()
     fun sessions() = dao.sessions()
