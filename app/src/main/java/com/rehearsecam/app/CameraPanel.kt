@@ -65,6 +65,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
     val scope = rememberCoroutineScope()
     val view = remember(context) { PreviewView(context).apply {
         scaleType = PreviewView.ScaleType.FIT_CENTER
+        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
     } }
     var permitted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context,
         Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
@@ -77,8 +78,23 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
         }
         return
     }
-    AndroidView(factory = { view }, modifier = Modifier.fillMaxWidth().height(220.dp))
-    val device = remember(owner, view) { DeviceCamera(context, owner, view) { } }
+    val perception = remember(owner, view) { com.rehearsecam.perception.FramePerception(context.applicationContext) }
+    SideEffect { perception.state = stage; perception.profile = session.profile }
+    var observation by remember { mutableStateOf<FrameObs?>(null) }
+    LaunchedEffect(perception) {
+        perception.frames.collect { observation = it; session.observe(it) }
+    }
+    val portrait = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+        android.content.res.Configuration.ORIENTATION_PORTRAIT
+    Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+        Box(Modifier.aspectRatio(if (portrait) 9f/16 else 16f/9, matchHeightConstraintsFirst = true)) {
+            AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
+            LandmarkOverlay(observation)
+        }
+    }
+    val device = remember(owner, view) {
+        DeviceCamera(context, owner, view, perception::analyze, perception::close) { controls.message = it }
+    }
     DisposableEffect(device) {
         onDispose { device.close(); controls.camera = null }
     }

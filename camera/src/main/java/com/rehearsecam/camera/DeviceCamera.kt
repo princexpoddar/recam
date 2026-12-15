@@ -23,7 +23,8 @@ import java.util.concurrent.Executors
 
 /** Main-thread camera owner. The analyzer borrows the image only during its callback. */
 class DeviceCamera(private val context: Context, private val owner: LifecycleOwner,
-    private val view: PreviewView, private val analyze: (ImageProxy) -> Unit) : AutoCloseable {
+    private val view: PreviewView, private val analyze: (ImageProxy, Float, Boolean) -> Unit,
+    private val closeAnalyzer: () -> Unit, private val analysisError: (String) -> Unit) : AutoCloseable {
     private val main = ContextCompat.getMainExecutor(context)
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var provider: ProcessCameraProvider
@@ -64,7 +65,19 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
         val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
         val analysis = ImageAnalysis.Builder().setTargetResolution(Size(640, 480))
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
-        analysis.setAnalyzer(worker) { image -> try { analyze(image) } finally { image.close() } }
+        val front = selector == CameraSelector.DEFAULT_FRONT_CAMERA
+        var failed = false
+        analysis.setAnalyzer(worker) { image ->
+            try {
+                if (!failed && ::camera.isInitialized) analyze(image, camera.cameraInfo.zoomState.value?.zoomRatio ?: 1f, front)
+            } catch (e: Exception) {
+                failed = true
+                main.execute { if (!closed) analysisError(e.message ?: "Frame analysis unavailable") }
+            } catch (e: UnsatisfiedLinkError) {
+                failed = true
+                main.execute { if (!closed) analysisError("Perception runtime unavailable for this CPU") }
+            } finally { image.close() }
+        }
         still = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
         val recorder = Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.HD,
             FallbackStrategy.lowerQualityOrHigherThan(Quality.HD))).build()
@@ -74,7 +87,13 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
         var failure: IllegalArgumentException? = null
         for (group in groups) {
             try {
-                camera = provider.bindToLifecycle(owner, activeSelector, *group)
+                val rotation = view.display?.rotation ?: android.view.Surface.ROTATION_0
+                val portrait = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+                val ratio = if (portrait) android.util.Rational(9,16) else android.util.Rational(16,9)
+                val shared = UseCaseGroup.Builder().setViewPort(ViewPort.Builder(ratio, rotation)
+                    .setScaleType(ViewPort.FILL_CENTER).build())
+                group.forEach(shared::addUseCase)
+                camera = provider.bindToLifecycle(owner, activeSelector, shared.build())
                 bindMs = android.os.SystemClock.elapsedRealtime() - start
                 if (photoOnly) lastPhotoBindMs = bindMs else profile = readProfile(camera.cameraInfo, selector,
                     extensions, analysis.resolutionInfo?.resolution?.width ?: 640)
@@ -185,6 +204,7 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
         closed = true
         recording?.close()
         if (bound.isNotEmpty()) provider.unbind(*bound)
+        worker.execute(closeAnalyzer)
         worker.shutdown()
     }
 }
