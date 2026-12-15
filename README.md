@@ -30,7 +30,7 @@ Solake checks the **widest move** while there’s still time to change the shot.
 4. Once ready, hold a thumbs-up to start. Dance mode silences spoken cues during the take. Show an open palm to stop.
 5. In **Moments to check**, tap a flagged time to jump to that part of the video. Compare takes or export a landscape or vertical cut.
 
-<details>
+<details open>
 <summary><strong>See the Android screens</strong></summary>
 
 ![Solake profile picker, rehearsal, recording and review](docs/screenshots/banner.png)
