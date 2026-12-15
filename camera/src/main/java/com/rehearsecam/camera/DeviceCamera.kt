@@ -47,12 +47,24 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
     internal var selector = CameraSelector.DEFAULT_BACK_CAMERA
         private set
 
-    suspend fun open() {
+    suspend fun open(frontPreferred: Boolean = false) {
         provider = ProcessCameraProvider.getInstance(context).await()
+        if (frontPreferred && provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)) selector = CameraSelector.DEFAULT_FRONT_CAMERA
         if (!provider.hasCamera(selector)) selector = CameraSelector.DEFAULT_FRONT_CAMERA
         extensions = try { androidx.camera.extensions.ExtensionsManager.getInstanceAsync(context, provider).await() }
             catch (e: java.util.concurrent.ExecutionException) { null }
         bind()
+    }
+
+    fun switchLens() {
+        check(recording == null)
+        val previous = selector
+        val next = if (previous == CameraSelector.DEFAULT_BACK_CAMERA) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+        require(provider.hasCamera(next)) { "Other lens unavailable" }
+        selector = next
+        fps = null
+        photoMode = CaptureMode.NONE
+        try { bind() } catch (e: Exception) { selector = previous; bind(); throw e }
     }
 
     private fun bind(photoOnly: Boolean = false) {
@@ -123,7 +135,8 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
                 val box = command.box
                 val x = ((box.x0 + box.x1) / 2).coerceIn(0f, 1f)
                 val y = ((box.y0 + box.y1) / 2).coerceIn(0f, 1f)
-                val point = SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(x, y)
+                val previewX = if (selector == CameraSelector.DEFAULT_FRONT_CAMERA) 1f-x else x
+                val point = view.meteringPointFactory.createPoint(previewX*view.width, y*view.height)
                 val action = FocusMeteringAction.Builder(point).build()
                 require(camera.cameraInfo.isFocusMeteringSupported(action)) { "Metering unavailable" }
                 camera.cameraControl.startFocusAndMetering(action).await()
@@ -133,6 +146,8 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
                 camera.cameraControl.enableLowLightBoostAsync(command.on).await()
             }
             is CameraCommand.SetFps -> {
+                if (fps == command.fps) return
+                check(recording == null) { "Frame rate changes apply before recording" }
                 require(camera.cameraInfo.supportedFrameRateRanges.any { it.contains(command.fps) }) { "Frame rate unavailable" }
                 val previous = fps
                 fps = command.fps

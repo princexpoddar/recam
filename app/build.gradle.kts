@@ -6,6 +6,9 @@ plugins {
     id("com.google.dagger.hilt.android") version "2.56.2"
 }
 
+// Run Hilt aggregation in KSP to isolate JavaPoet from the root Android plugin classpath.
+hilt { enableAggregatingTask = false }
+
 android {
     namespace = "com.rehearsecam.app"
     compileSdk = 35

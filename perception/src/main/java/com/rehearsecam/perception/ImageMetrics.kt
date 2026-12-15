@@ -46,5 +46,6 @@ internal fun quality(image: ImageProxy, face: NormRect?, subject: NormRect?): Qu
     val avgLap = lapSum / lapCount.coerceAtLeast(1)
     val sharpness = (lapSquares/lapCount.coerceAtLeast(1) - avgLap*avgLap).coerceAtLeast(0.0)
     val contrast = kotlin.math.sqrt((squares/count.coerceAtLeast(1)/(255.0*255) - global*global).coerceAtLeast(0.0))
-    return Quality(luma, ChromaStats(mean(cb,faceCount), mean(cr,faceCount)), sharpness.toFloat(),contrast.toFloat())
+    fun chroma(sum: Int) = if (faceCount > 0) (sum.toFloat()/faceCount-128f)/255f else null
+    return Quality(luma, ChromaStats(chroma(cb), chroma(cr)), sharpness.toFloat(),contrast.toFloat())
 }

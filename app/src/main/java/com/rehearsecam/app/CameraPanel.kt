@@ -160,12 +160,15 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
         onDispose { device.close(); controls.camera = null }
     }
     LaunchedEffect(device) {
-        try { device.open(); session.configure(device.profile); controls.camera = device }
+        try { device.open(session.profile == Profile.SIGN); session.configure(device.profile); controls.camera = device }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { controls.message = e.message ?: "Camera unavailable" }
     }
     TextButton(onClick = { debug = !debug }) { Text("Camera controls") }
     if (debug && stage != SessionState.CAPTURE) {
+        OutlinedButton(enabled = controls.ready && !controls.busy, onClick = {
+            cameraAction(controls,scope) { device.switchLens(); session.configure(device.profile); controls.message = "Lens changed" }
+        }) { Text("Switch camera") }
         val actions = listOf("1×" to CameraCommand.SetZoom(1f), "2×" to CameraCommand.SetZoom(2f),
             "EV +1" to CameraCommand.SetExposureSteps(1),
             "Meter centre" to CameraCommand.MeterOn(NormRect(.4f,.4f,.6f,.6f)),
