@@ -1,0 +1,113 @@
+package com.rehearsecam.app
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.rehearsecam.camera.DeviceCamera
+import com.rehearsecam.contracts.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+internal class CameraControls {
+    var camera by mutableStateOf<DeviceCamera?>(null)
+    val ready get() = camera != null
+    var busy by mutableStateOf(false)
+    var message by mutableStateOf("")
+    var media by mutableStateOf<Uri?>(null)
+    fun start(session: SessionController) {
+        val device = camera ?: return
+        busy = true
+        try {
+            device.start(onStarted = { session.advance(); busy = false }, onFinish = { uri, error ->
+                busy = false
+                media = uri
+                message = error ?: "Take saved"
+                if (session.state == SessionState.CAPTURE) {
+                    if (error == null) session.advance() else session.finish()
+                }
+            })
+        } catch (e: Exception) { busy = false; message = e.message ?: "Cannot record" }
+    }
+    fun stop() { busy = true; camera?.stop() }
+}
+
+@Composable
+internal fun rememberCameraControls(active: Boolean, session: SessionController): CameraControls {
+    val controls = remember { CameraControls() }
+    DisposableEffect(active) {
+        onDispose {
+            controls.camera?.close()
+            controls.camera = null
+            controls.busy = false
+            if (session.state == SessionState.CAPTURE) session.finish()
+        }
+    }
+    return controls
+}
+
+@Composable
+internal fun CameraPanel(controls: CameraControls, stage: SessionState) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    val view = remember(context) { PreviewView(context).apply {
+        scaleType = PreviewView.ScaleType.FIT_CENTER
+    } }
+    var permitted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context,
+        Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        permitted = it[Manifest.permission.CAMERA] == true
+    }
+    if (!permitted) {
+        Button(onClick = { request.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) }) {
+            Text("Allow camera and microphone")
+        }
+        return
+    }
+    AndroidView(factory = { view }, modifier = Modifier.fillMaxWidth().height(220.dp))
+    val device = remember(owner, view) { DeviceCamera(context, owner, view) { } }
+    DisposableEffect(device) {
+        onDispose { device.close(); controls.camera = null }
+    }
+    LaunchedEffect(device) {
+        try { device.open(); controls.camera = device }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { controls.message = e.message ?: "Camera unavailable" }
+    }
+    var debug by remember { mutableStateOf(false) }
+    if (stage != SessionState.CAPTURE) TextButton(onClick = { debug = !debug }) { Text("Camera controls") }
+    if (debug && stage != SessionState.CAPTURE) {
+        val actions = listOf("1×" to CameraCommand.SetZoom(1f), "2×" to CameraCommand.SetZoom(2f),
+            "EV +1" to CameraCommand.SetExposureSteps(1),
+            "Meter centre" to CameraCommand.MeterOn(NormRect(.4f,.4f,.6f,.6f)),
+            "Six photos" to null)
+        actions.chunked(2).forEach { group -> Row {
+            group.forEach { (label, command) ->
+                OutlinedButton(enabled = controls.ready && !controls.busy, onClick = {
+                    controls.busy = true
+                    scope.launch {
+                        try {
+                            controls.message = if (command == null) "Saved ${device.burst(6).size} photos"
+                            else { device.execute(command); label }
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { controls.message = e.message ?: "Camera command failed" }
+                        finally { controls.busy = false }
+                    }
+                }) { Text(label) }
+            }
+        } }
+    }
+    if (controls.message.isNotBlank()) Text(controls.message)
+}

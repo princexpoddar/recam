@@ -27,6 +27,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 internal fun SessionScreen(session: SessionController = viewModel()) {
     val stage = session.state
+    val controls = rememberCameraControls(stage !in listOf(IDLE, REVIEW), session)
     BackHandler(enabled = stage != IDLE) { session.finish() }
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -46,7 +47,15 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
             } else Text(session.profile.name.lowercase().replaceFirstChar { it.uppercase() })
             session.decision?.utterances?.firstOrNull()?.let { Text(it.text) }
             if (stage == REVIEW) session.report?.let { Text(it.recommendation) }
-            Button(onClick = session::advance) {
+            if (stage !in listOf(IDLE, REVIEW)) CameraPanel(controls, stage)
+            Button(enabled = !controls.busy && (stage !in listOf(ARMED, CAPTURE) || controls.ready),
+                onClick = {
+                    when (stage) {
+                        ARMED -> controls.start(session)
+                        CAPTURE -> controls.stop()
+                        else -> session.advance()
+                    }
+                }) {
                 Text(when (stage) {
                     IDLE -> "Prepare shot"
                     PREFLIGHT -> "Continue to setup"

@@ -1,0 +1,169 @@
+package com.rehearsecam.camera
+
+import android.Manifest
+import android.content.ContentValues
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.MediaStore
+import android.util.Range
+import android.util.Size
+import androidx.camera.core.*
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.*
+import androidx.camera.view.PreviewView
+import androidx.concurrent.futures.await
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleOwner
+import com.rehearsecam.contracts.CameraCommand
+import com.rehearsecam.contracts.CaptureMode
+import kotlinx.coroutines.CompletableDeferred
+import java.util.UUID
+import java.util.concurrent.Executors
+
+/** Main-thread camera owner. The analyzer borrows the image only during its callback. */
+class DeviceCamera(private val context: Context, private val owner: LifecycleOwner,
+    private val view: PreviewView, private val analyze: (ImageProxy) -> Unit) : AutoCloseable {
+    private val main = ContextCompat.getMainExecutor(context)
+    private val worker = Executors.newSingleThreadExecutor()
+    private lateinit var provider: ProcessCameraProvider
+    private lateinit var camera: Camera
+    private lateinit var still: ImageCapture
+    private lateinit var video: VideoCapture<Recorder>
+    private var recording: Recording? = null
+    private var bound = emptyArray<UseCase>()
+    private var combined = false
+    private var fps: Int? = null
+    private var closed = false
+    internal var selector = CameraSelector.DEFAULT_BACK_CAMERA
+        private set
+
+    suspend fun open() {
+        provider = ProcessCameraProvider.getInstance(context).await()
+        if (!provider.hasCamera(selector)) selector = CameraSelector.DEFAULT_FRONT_CAMERA
+        bind()
+    }
+
+    private fun bind(photoOnly: Boolean = false) {
+        check(!closed && recording == null)
+        if (bound.isNotEmpty()) provider.unbind(*bound)
+        val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
+        val analysis = ImageAnalysis.Builder().setTargetResolution(Size(640, 480))
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+        analysis.setAnalyzer(worker) { image -> try { analyze(image) } finally { image.close() } }
+        still = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
+        val recorder = Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.HD,
+            FallbackStrategy.lowerQualityOrHigherThan(Quality.HD))).build()
+        video = VideoCapture.Builder(recorder).apply { fps?.let { setTargetFrameRate(Range(it, it)) } }.build()
+        val groups = if (photoOnly) listOf(arrayOf<UseCase>(preview, still))
+            else listOf(arrayOf<UseCase>(preview, analysis, still, video), arrayOf<UseCase>(preview, analysis, video))
+        var failure: IllegalArgumentException? = null
+        for (group in groups) {
+            try {
+                camera = provider.bindToLifecycle(owner, selector, *group)
+                bound = group
+                combined = still in group && video in group
+                return
+            } catch (e: IllegalArgumentException) {
+                provider.unbind(*group)
+                failure = e
+            }
+        }
+        throw requireNotNull(failure)
+    }
+
+    suspend fun execute(command: CameraCommand) {
+        when (command) {
+            is CameraCommand.SetZoom -> {
+                val zoom = requireNotNull(camera.cameraInfo.zoomState.value)
+                camera.cameraControl.setZoomRatio(command.ratio.coerceIn(zoom.minZoomRatio, zoom.maxZoomRatio)).await()
+            }
+            is CameraCommand.SetExposureSteps -> {
+                val exposure = camera.cameraInfo.exposureState
+                require(exposure.isExposureCompensationSupported) { "Exposure compensation unavailable" }
+                camera.cameraControl.setExposureCompensationIndex(exposure.exposureCompensationRange.clamp(command.steps)).await()
+            }
+            is CameraCommand.MeterOn -> {
+                val box = command.box
+                val x = ((box.x0 + box.x1) / 2).coerceIn(0f, 1f)
+                val y = ((box.y0 + box.y1) / 2).coerceIn(0f, 1f)
+                val point = SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(x, y)
+                val action = FocusMeteringAction.Builder(point).build()
+                require(camera.cameraInfo.isFocusMeteringSupported(action)) { "Metering unavailable" }
+                camera.cameraControl.startFocusAndMetering(action).await()
+            }
+            is CameraCommand.LowLightBoost -> {
+                require(camera.cameraInfo.isLowLightBoostSupported) { "Low-light boost unavailable" }
+                camera.cameraControl.enableLowLightBoostAsync(command.on).await()
+            }
+            is CameraCommand.SetFps -> {
+                require(camera.cameraInfo.supportedFrameRateRanges.any { it.contains(command.fps) }) { "Frame rate unavailable" }
+                val previous = fps
+                fps = command.fps
+                try { bind() } catch (e: Exception) { fps = previous; bind(); throw e }
+            }
+            is CameraCommand.SetMode -> require(command.mode == CaptureMode.NONE) { "Extension unavailable" }
+        }
+    }
+
+    suspend fun burst(count: Int): List<Uri> {
+        require(count in 1..8)
+        check(recording == null)
+        val rebind = !combined
+        val saved = mutableListOf<Uri>()
+        try {
+            if (rebind) bind(photoOnly = true)
+            repeat(count) {
+                val output = ImageCapture.OutputFileOptions.Builder(context.contentResolver,
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values("Pictures", "jpg", "image/jpeg")).build()
+                val result = CompletableDeferred<Uri>()
+                still.takePicture(output, main, object : ImageCapture.OnImageSavedCallback {
+                    override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                        val uri = output.savedUri
+                        if (uri == null) result.completeExceptionally(IllegalStateException("Missing photo URI"))
+                        else result.complete(uri)
+                    }
+                    override fun onError(e: ImageCaptureException) { result.completeExceptionally(e) }
+                })
+                saved.add(result.await())
+            }
+        } finally { if (rebind && !closed) bind() }
+        return saved
+    }
+
+    fun start(onStarted: () -> Unit, onFinish: (Uri?, String?) -> Unit) {
+        check(recording == null && video in bound)
+        val output = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+            .setContentValues(values("Movies", "mp4", "video/mp4")).build()
+        val pending = video.output.prepareRecording(context, output)
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            pending.withAudioEnabled()
+        }
+        recording = pending.start(main) { event ->
+            when (event) {
+                is VideoRecordEvent.Start -> if (!closed) onStarted()
+                is VideoRecordEvent.Finalize -> {
+                    recording = null
+                    if (!closed) {
+                        if (event.hasError()) onFinish(null, "Recording failed (${event.error})")
+                        else onFinish(event.outputResults.outputUri, null)
+                    }
+                }
+            }
+        }
+    }
+    fun stop() { recording?.stop() }
+
+    private fun values(folder: String, ext: String, mime: String) = ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, "RehearseCam-${UUID.randomUUID()}.$ext")
+        put(MediaStore.MediaColumns.MIME_TYPE, mime)
+        put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/RehearseCam")
+    }
+
+    override fun close() {
+        closed = true
+        recording?.close()
+        if (bound.isNotEmpty()) provider.unbind(*bound)
+        worker.shutdown()
+    }
+}
