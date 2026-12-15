@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -28,7 +29,9 @@ class MainActivity : ComponentActivity() {
 internal fun SessionScreen(session: SessionController = viewModel()) {
     val stage = session.state
     val controls = rememberCameraControls(stage !in listOf(IDLE, REVIEW), session)
-    BackHandler(enabled = stage != IDLE) { session.finish() }
+    BackHandler(enabled = stage != IDLE) {
+        if (stage == CAPTURE) { if (!controls.busy) controls.stop() } else session.finish()
+    }
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -66,7 +69,11 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
                     REVIEW -> "Another take"
                 })
             }
-            if (stage != IDLE) OutlinedButton(onClick = session::finish) { Text("End session") }
+            if (stage !in listOf(IDLE, CAPTURE)) OutlinedButton(onClick = session::finish) { Text("End session") }
+            session.archive?.let {
+                if (stage == IDLE || stage == REVIEW) ArchivePanel(it)
+                it.error.collectAsState().value?.let { message -> Text(message) }
+            }
         }
     }
 }

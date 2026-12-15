@@ -35,7 +35,7 @@ internal class CameraControls {
                 media = uri
                 message = error ?: "Take saved"
                 if (session.state == SessionState.CAPTURE) {
-                    if (error == null) session.advance() else session.finish()
+                    if (uri != null && error == null) session.recorded(uri) else session.finish()
                 }
             })
         } catch (e: Exception) { busy = false; message = e.message ?: "Cannot record" }
@@ -122,7 +122,12 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
                     controls.busy = true
                     scope.launch {
                         try {
-                            controls.message = if (command == null) "Saved ${device.burst(6).size} photos"
+                            controls.message = if (command == null) {
+                                val saved = device.burst(6) { uri, mode, zoom ->
+                                    session.archive?.submit { photo(uri, mode, zoom) }
+                                }
+                                "Saved ${saved.size} photos"
+                            }
                             else { device.execute(command); label }
                         } catch (e: CancellationException) { throw e }
                         catch (e: Exception) { controls.message = e.message ?: "Camera command failed" }

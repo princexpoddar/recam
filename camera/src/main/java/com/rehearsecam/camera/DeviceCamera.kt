@@ -145,7 +145,7 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
         }
     }
 
-    suspend fun burst(count: Int): List<Uri> {
+    suspend fun burst(count: Int, onSaved: (Uri, CaptureMode, Float) -> Unit): List<Uri> {
         require(count in 1..8)
         check(recording == null)
         val rebind = !combined || photoMode != CaptureMode.NONE
@@ -164,7 +164,9 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
                     }
                     override fun onError(e: ImageCaptureException) { result.completeExceptionally(e) }
                 })
-                saved.add(result.await())
+                val uri = result.await()
+                saved.add(uri)
+                onSaved(uri, photoMode, camera.cameraInfo.zoomState.value?.zoomRatio ?: 1f)
             }
         } finally { if (rebind && !closed) bind() }
         return saved

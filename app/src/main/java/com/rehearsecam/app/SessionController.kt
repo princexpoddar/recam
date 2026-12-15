@@ -10,7 +10,11 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 
 @HiltViewModel
-class SessionController @Inject constructor(private val engine: Engine) : ViewModel() {
+class SessionController @Inject constructor(private val engine: Engine, val archive: ArchiveQueue? = null) : ViewModel() {
+    private var id = java.util.UUID.randomUUID().toString()
+    private var recordingStart = 0L
+    var media: android.net.Uri? = null
+        private set
     var state by mutableStateOf(IDLE)
         private set
     var profile by mutableStateOf(Profile.DANCE)
@@ -24,11 +28,16 @@ class SessionController @Inject constructor(private val engine: Engine) : ViewMo
     fun select(profile: Profile) { if (state == IDLE) this.profile = profile }
 
     fun configure(device: DeviceProfile) {
-        engine.configure(ShotSpec(profile, emptyList(), emptyMap(), true), device, Lang.EN)
+        val spec = ShotSpec(profile, emptyList(), emptyMap(), profile == Profile.DANCE, silentDuringTake = profile == Profile.DANCE)
+        engine.configure(spec, device, Lang.EN)
+        val sessionId = id
+        archive?.submit { open(sessionId, spec, device) }
     }
 
     fun observe(frame: FrameObs) {
-        decision = engine.onFrame(frame, state)
+        val result = engine.onFrame(frame, state)
+        decision = result
+        archive?.submit { frame(frame, result) }
         if (state == REHEARSAL || state == CAPTURE) frames.add(frame)
     }
 
@@ -38,17 +47,38 @@ class SessionController @Inject constructor(private val engine: Engine) : ViewMo
             PREFLIGHT -> SETUP
             SETUP -> REHEARSAL
             REHEARSAL -> {
-                engine.planFraming(frames, engine.calibrate(frames))
-                if (engine.verify(frames).ok) ARMED else REHEARSAL
+                val plan = engine.planFraming(frames, engine.calibrate(frames))
+                val verified = engine.verify(frames).ok
+                val envelope = decision?.envelope
+                archive?.submit { plan(plan, envelope, verified) }
+                if (verified) ARMED else REHEARSAL
             }
-            ARMED -> CAPTURE
+            ARMED -> {
+                recordingStart = System.nanoTime() / 1_000_000
+                archive?.submit { beginTake() }
+                CAPTURE
+            }
             CAPTURE -> { report = engine.review(frames); REVIEW }
             REVIEW -> ARMED
         }
         frames.clear()
     }
 
+    fun recorded(uri: android.net.Uri) {
+        if (state != CAPTURE) return
+        media = uri
+        advance()
+        val result = report ?: return
+        val duration = System.nanoTime() / 1_000_000 - recordingStart
+        archive?.submit { endTake(uri, result, duration) }
+    }
+
+    override fun onCleared() { archive?.close() }
+
     fun finish() {
+        archive?.submit { finish() }
+        id = java.util.UUID.randomUUID().toString()
+        media = null
         state = IDLE
         frames.clear()
         report = null

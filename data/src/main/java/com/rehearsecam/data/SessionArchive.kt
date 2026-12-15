@@ -1,0 +1,91 @@
+package com.rehearsecam.data
+
+import android.content.Context
+import android.net.Uri
+import androidx.room.Room
+import com.rehearsecam.contracts.*
+import kotlinx.serialization.encodeToString
+import java.io.BufferedWriter
+import java.io.File
+import java.util.UUID
+
+/** Called in order from one I/O dispatcher. Log lines and MediaStore references survive process restart. */
+class SessionArchive(private val context: Context) : AutoCloseable {
+    private val db = Room.databaseBuilder(context, ArchiveDb::class.java, "sessions.db").build()
+    private val dao = db.archive()
+    private val directory = File(context.filesDir, "observations").apply { mkdirs() }
+    private var writer: BufferedWriter? = null
+    private var current: String? = null
+    private var take: Take? = null
+    private var firstFrame: Long? = null
+    private var pending = 0
+
+    fun open(id: String, spec: ShotSpec, device: DeviceProfile) {
+        if (current != id) {
+            finish()
+            dao.session(Session(id, System.currentTimeMillis(), spec.profile.name,
+                ContractJson.json.encodeToString(spec), ContractJson.json.encodeToString(device)))
+            writer = file(id).bufferedWriter()
+            current = id
+        }
+    }
+    fun beginTake() {
+        val session = current ?: return
+        take = Take(UUID.randomUUID().toString(), session, null, 0, 0, 0, 0f).also(dao::take)
+        firstFrame = null
+    }
+    fun frame(obs: FrameObs, decision: FrameDecision) {
+        val log = writer ?: return
+        log.appendLine(ContractJson.encodeFrame(obs))
+        if (++pending >= 15) { log.flush(); pending = 0 }
+        val id = take?.id ?: return
+        val start = firstFrame ?: obs.tNanos.also { firstFrame = it }
+        val ms = (obs.tNanos-start)/1_000_000
+        val box = decision.envelope
+        dao.metric(MetricSample(id, ms, obs.pose?.takeIf { it.isNotEmpty() }?.let { points ->
+            points.count { it.visibility >= .4f && it.x in 0f..1f && it.y in 0f..1f }.toFloat()/points.size
+        }, obs.luma.face, obs.chroma.faceCb, obs.chroma.faceCr, obs.sharpness, obs.imu.rollDeg,
+            box?.let { (it.x0+it.x1)/2 }, box?.let { (it.y0+it.y1)/2 }, box?.let { it.y1-it.y0 },
+            obs.audio?.rmsDb, decision.findings.joinToString(",") { it.code }))
+    }
+    fun endTake(uri: Uri, report: TakeReport, durationMs: Long) {
+        val row = take ?: return
+        db.runInTransaction {
+            dao.take(row.copy(mediaUri = uri.toString(), durationMs = durationMs, inMs = report.inMs,
+                outMs = report.outMs, takeScore = report.takeScore))
+            dao.report(Report(row.id, ContractJson.json.encodeToString(report.scores), report.recommendation, null))
+            report.issues.forEach { dao.event(Event(takeId = row.id, tStartMs = it.startMs, tEndMs = it.endMs,
+                code = it.code, part = it.part, severity = it.severity.name, detailJson = "{}")) }
+        }
+        take = null
+        writer?.flush()
+    }
+    fun plan(plan: FramingPlan, envelope: NormRect?, verified: Boolean) {
+        val id = current ?: return
+        dao.plan(RehearsalPlan(id, envelope?.let { ContractJson.json.encodeToString(it) }, plan.zoom,
+            plan.stepBackM, plan.shiftRightM, verified))
+    }
+    fun photo(uri: Uri, mode: CaptureMode, zoom: Float) {
+        val id = current ?: return
+        dao.photo(Photo(UUID.randomUUID().toString(), id, uri.toString(), mode.name, zoom, null, null))
+    }
+    fun sessions() = dao.sessions()
+    private fun file(id: String) = File(directory, "${UUID.fromString(id)}.jsonl")
+    fun export(id: String, destination: Uri) {
+        writer?.flush()
+        requireNotNull(context.contentResolver.openOutputStream(destination, "wt")).use { out ->
+            file(id).inputStream().use { it.copyTo(out) }
+        }
+    }
+    fun delete(id: String) {
+        if (id == current) finish()
+        dao.media(id).forEach { context.contentResolver.delete(Uri.parse(it), null, null) }
+        val log = file(id)
+        check(!log.exists() || log.delete()) { "Cannot delete observation log" }
+        dao.deleteSession(id)
+    }
+    fun finish() {
+        writer?.close(); writer = null; current = null; take = null; firstFrame = null; pending = 0
+    }
+    override fun close() { finish(); db.close() }
+}
