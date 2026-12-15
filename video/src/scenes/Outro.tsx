@@ -22,7 +22,7 @@ export const Outro: React.FC = () => {
 					<Pill style={{fontFamily: mono, fontSize: 32}}>princexpoddar.github.io/solake</Pill>
 				</Reveal>
 				<Reveal delay={34}>
-					<div style={{fontSize: 28, color: c.subtle, marginTop: 30}}>iQOO Builders Cup · India Edition · Open Innovation</div>
+					<div style={{fontSize: 28, color: c.subtle, marginTop: 30}}>iQOO Builders Cup · India Edition · Productivity track</div>
 				</Reveal>
 			</AbsoluteFill>
 		</Stage>
