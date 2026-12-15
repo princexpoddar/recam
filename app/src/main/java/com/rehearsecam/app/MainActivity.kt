@@ -47,7 +47,7 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
             } else Text(session.profile.name.lowercase().replaceFirstChar { it.uppercase() })
             session.decision?.utterances?.firstOrNull()?.let { Text(it.text) }
             if (stage == REVIEW) session.report?.let { Text(it.recommendation) }
-            if (stage !in listOf(IDLE, REVIEW)) CameraPanel(controls, stage)
+            if (stage !in listOf(IDLE, REVIEW)) CameraPanel(controls, session)
             Button(enabled = !controls.busy && (stage !in listOf(ARMED, CAPTURE) || controls.ready),
                 onClick = {
                     when (stage) {

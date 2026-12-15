@@ -35,17 +35,31 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
     private var combined = false
     private var fps: Int? = null
     private var closed = false
+    private var extensions: androidx.camera.extensions.ExtensionsManager? = null
+    private var photoMode = CaptureMode.NONE
+    var bindMs = 0L
+        private set
+    var lastPhotoBindMs: Long? = null
+        private set
+    lateinit var profile: com.rehearsecam.contracts.DeviceProfile
+        private set
     internal var selector = CameraSelector.DEFAULT_BACK_CAMERA
         private set
 
     suspend fun open() {
         provider = ProcessCameraProvider.getInstance(context).await()
         if (!provider.hasCamera(selector)) selector = CameraSelector.DEFAULT_FRONT_CAMERA
+        extensions = try { androidx.camera.extensions.ExtensionsManager.getInstanceAsync(context, provider).await() }
+            catch (e: java.util.concurrent.ExecutionException) { null }
         bind()
     }
 
     private fun bind(photoOnly: Boolean = false) {
         check(!closed && recording == null)
+        val start = android.os.SystemClock.elapsedRealtime()
+        val activeSelector = if (photoOnly && photoMode != CaptureMode.NONE)
+            requireNotNull(extensions).getExtensionEnabledCameraSelector(selector, extensionIds.getValue(photoMode))
+            else selector
         if (bound.isNotEmpty()) provider.unbind(*bound)
         val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
         val analysis = ImageAnalysis.Builder().setTargetResolution(Size(640, 480))
@@ -60,7 +74,10 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
         var failure: IllegalArgumentException? = null
         for (group in groups) {
             try {
-                camera = provider.bindToLifecycle(owner, selector, *group)
+                camera = provider.bindToLifecycle(owner, activeSelector, *group)
+                bindMs = android.os.SystemClock.elapsedRealtime() - start
+                if (photoOnly) lastPhotoBindMs = bindMs else profile = readProfile(camera.cameraInfo, selector,
+                    extensions, analysis.resolutionInfo?.resolution?.width ?: 640)
                 bound = group
                 combined = still in group && video in group
                 return
@@ -102,14 +119,17 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
                 fps = command.fps
                 try { bind() } catch (e: Exception) { fps = previous; bind(); throw e }
             }
-            is CameraCommand.SetMode -> require(command.mode == CaptureMode.NONE) { "Extension unavailable" }
+            is CameraCommand.SetMode -> {
+                require(command.mode in profile.modes) { "Extension unavailable" }
+                photoMode = command.mode
+            }
         }
     }
 
     suspend fun burst(count: Int): List<Uri> {
         require(count in 1..8)
         check(recording == null)
-        val rebind = !combined
+        val rebind = !combined || photoMode != CaptureMode.NONE
         val saved = mutableListOf<Uri>()
         try {
             if (rebind) bind(photoOnly = true)
@@ -161,6 +181,7 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
     }
 
     override fun close() {
+        if (closed) return
         closed = true
         recording?.close()
         if (bound.isNotEmpty()) provider.unbind(*bound)

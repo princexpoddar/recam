@@ -58,7 +58,8 @@ internal fun rememberCameraControls(active: Boolean, session: SessionController)
 }
 
 @Composable
-internal fun CameraPanel(controls: CameraControls, stage: SessionState) {
+internal fun CameraPanel(controls: CameraControls, session: SessionController) {
+    val stage = session.state
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -82,7 +83,7 @@ internal fun CameraPanel(controls: CameraControls, stage: SessionState) {
         onDispose { device.close(); controls.camera = null }
     }
     LaunchedEffect(device) {
-        try { device.open(); controls.camera = device }
+        try { device.open(); session.configure(device.profile); controls.camera = device }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { controls.message = e.message ?: "Camera unavailable" }
     }
@@ -92,7 +93,13 @@ internal fun CameraPanel(controls: CameraControls, stage: SessionState) {
         val actions = listOf("1×" to CameraCommand.SetZoom(1f), "2×" to CameraCommand.SetZoom(2f),
             "EV +1" to CameraCommand.SetExposureSteps(1),
             "Meter centre" to CameraCommand.MeterOn(NormRect(.4f,.4f,.6f,.6f)),
-            "Six photos" to null)
+            "30 fps" to CameraCommand.SetFps(30), "60 fps" to CameraCommand.SetFps(60),
+            "Low-light boost" to CameraCommand.LowLightBoost(true), "Six photos" to null) +
+            (controls.camera?.profile?.modes.orEmpty()).map { it.name to CameraCommand.SetMode(it) }
+        controls.camera?.let { bound ->
+            Text(ContractJson.json.encodeToString(DeviceProfile.serializer(), bound.profile))
+            Text("Camera bind ${bound.bindMs} ms · Photo bind ${bound.lastPhotoBindMs?.let { "${it} ms" } ?: "unmeasured"}")
+        }
         actions.chunked(2).forEach { group -> Row {
             group.forEach { (label, command) ->
                 OutlinedButton(enabled = controls.ready && !controls.busy, onClick = {
