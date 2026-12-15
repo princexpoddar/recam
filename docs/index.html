@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>RehearseCam · An offline AI camera crew for people who film themselves</title>
+<meta name="description" content="RehearseCam watches a short dry run, frames the whole performance, guides you by voice while you record and reviews the take. Everything runs on the phone." />
+<meta property="og:title" content="RehearseCam" />
+<meta property="og:description" content="An offline AI camera crew for people who film themselves." />
+<meta property="og:image" content="screenshots/banner.png" />
+<meta name="theme-color" content="#EA580C" />
+<link rel="icon" href="screenshots/00-icon-light.png" />
+<style>
+  :root {
+    --bg: #FAF9F7; --card: #FFFFFF; --border: #E4E4E7; --muted: #F4F4F5; --fg: #18181B; --muted-fg: #71717A;
+    --brand: #EA580C; --brand-soft: rgba(234, 88, 12, .1); --success: #16A34A; --danger: #DC2626;
+    --radius: 18px; --max: 1120px;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #09090B; --card: #141416; --border: #27272A; --muted: #27272A; --fg: #FAFAFA; --muted-fg: #A1A1AA;
+      --brand: #FB923C; --brand-soft: rgba(251, 146, 60, .12); --success: #22C55E; --danger: #EF4444; }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  img { max-width: 100%; display: block; }
+  .wrap { max-width: var(--max); margin: 0 auto; padding: 0 24px; }
+
+  header.nav { position: sticky; top: 0; z-index: 10; backdrop-filter: blur(12px); background: color-mix(in srgb, var(--bg) 80%, transparent); border-bottom: 1px solid var(--border); }
+  header.nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; text-decoration: none; }
+  .brand img { width: 32px; height: 32px; border-radius: 9px; }
+  nav a { color: var(--muted-fg); text-decoration: none; font-size: 14px; margin-left: 22px; }
+  nav a:hover { color: var(--fg); }
+  @media (max-width: 700px) { nav a.hide-sm { display: none; } }
+
+  .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted-fg); }
+  .badge { display: inline-block; padding: 4px 12px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); border: 1px solid color-mix(in srgb, var(--brand) 25%, transparent); font-size: 13px; font-weight: 600; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; height: 48px; padding: 0 22px; border-radius: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--border); background: var(--card); }
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .btn:hover { filter: brightness(1.05); }
+
+  .hero { padding: 72px 0 32px; text-align: center; }
+  .hero h1 { font-size: clamp(36px, 6vw, 64px); line-height: 1.05; letter-spacing: -.03em; margin: 20px auto 18px; max-width: 14ch; }
+  .hero p.lede { font-size: clamp(17px, 2vw, 20px); color: var(--muted-fg); max-width: 60ch; margin: 0 auto 28px; }
+  .hero .actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .hero .banner { margin-top: 48px; border-radius: 24px; overflow: hidden; border: 1px solid var(--border); }
+
+  section { padding: 72px 0; }
+  section h2 { font-size: clamp(28px, 4vw, 40px); letter-spacing: -.02em; line-height: 1.15; margin: 10px 0 14px; }
+  section .sub { color: var(--muted-fg); max-width: 62ch; margin: 0 0 36px; }
+
+  .grid { display: grid; gap: 16px; }
+  .g3 { grid-template-columns: repeat(3, 1fr); }
+  .g2 { grid-template-columns: repeat(2, 1fr); }
+  @media (max-width: 900px) { .g3 { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 620px) { .g3, .g2 { grid-template-columns: 1fr; } }
+  .card { background: linear-gradient(180deg, color-mix(in srgb, var(--card) 100%, var(--fg) 2%), var(--card)); border: 1px solid var(--border); border-radius: var(--radius); padding: 24px; }
+  .card h3 { margin: 14px 0 6px; font-size: 18px; }
+  .card p { margin: 0; color: var(--muted-fg); font-size: 15px; }
+  .tile { width: 40px; height: 40px; border-radius: 10px; background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; }
+  .tile svg { width: 20px; height: 20px; }
+
+  .problem { counter-reset: n; }
+  .problem .card::before { counter-increment: n; content: "0" counter(n); font: 600 13px var(--mono); color: var(--brand); }
+
+  .steps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+  @media (max-width: 900px) { .steps { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 560px) { .steps { grid-template-columns: repeat(2, 1fr); } }
+  .step img { border-radius: 16px; border: 1px solid var(--border); aspect-ratio: 9 / 16; object-fit: cover; object-position: top; width: 100%; }
+  .step .eyebrow { margin-top: 12px; }
+  .step b { display: block; font-size: 15px; }
+
+  .split { display: grid; grid-template-columns: 1.1fr 1fr; gap: 40px; align-items: center; }
+  @media (max-width: 860px) { .split { grid-template-columns: 1fr; } }
+  .formula { font: 15px var(--mono); background: var(--muted); border-radius: 12px; padding: 14px 18px; margin: 18px 0; overflow-x: auto; }
+  ul.check { list-style: none; padding: 0; margin: 0; }
+  ul.check li { padding: 10px 0 10px 30px; position: relative; border-bottom: 1px solid var(--border); }
+  ul.check li::before { content: ""; position: absolute; left: 4px; top: 18px; width: 10px; height: 10px; border-radius: 50%; background: var(--brand); }
+
+  .arch { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .arch { grid-template-columns: 1fr; } }
+  .flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
+  .flow span { padding: 6px 12px; border-radius: 8px; background: var(--muted); font-size: 14px; }
+  .flow i { color: var(--muted-fg); font-style: normal; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { padding: 14px 12px; text-align: left; border-bottom: 1px solid var(--border); }
+  th { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted-fg); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.best td { font-weight: 700; }
+  tr.best td:first-child { color: var(--brand); }
+  .bar { height: 6px; border-radius: 3px; background: var(--muted); overflow: hidden; min-width: 80px; }
+  .bar > div { height: 100%; background: var(--brand); }
+  .note { font-size: 14px; color: var(--muted-fg); margin-top: 16px; }
+
+  .gest { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  @media (max-width: 700px) { .gest { grid-template-columns: 1fr 1fr; } }
+  .gest .card { text-align: center; padding: 20px 12px; }
+  .gest .emoji { font-size: 34px; }
+
+  .stack { display: flex; flex-wrap: wrap; gap: 8px; }
+  .stack span { padding: 6px 14px; border: 1px solid var(--border); border-radius: 999px; font-size: 14px; background: var(--card); }
+
+  .cta { text-align: center; }
+  .cta .card { padding: 48px 24px; }
+  footer { border-top: 1px solid var(--border); padding: 28px 0; color: var(--muted-fg); font-size: 14px; }
+  footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#"><img src="screenshots/00-icon-light.png" alt="" />RehearseCam</a>
+    <nav>
+      <a class="hide-sm" href="#how">How it works</a>
+      <a class="hide-sm" href="#results">Results</a>
+      <a href="https://github.com/princexpoddar/recam">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <span class="badge">100% on-device · Works offline · English and हिन्दी</span>
+    <h1>Your camera crew, in your phone.</h1>
+    <p class="lede">RehearseCam watches a short dry run, works out how much space your whole performance needs, then frames the shot, guides you by voice while you record and reviews the take when you stop.</p>
+    <div class="actions">
+      <a class="btn primary" href="https://github.com/princexpoddar/recam/releases/latest">Download for Android →</a>
+      <a class="btn" href="https://github.com/princexpoddar/recam">View the code</a>
+    </div>
+    <img class="banner" src="screenshots/banner.png" alt="RehearseCam screens: choosing a shot, rehearsal, recording and review" />
+  </div>
+
+  <section>
+    <div class="wrap">
+      <div class="eyebrow">The problem</div>
+      <h2>When you film yourself, no one is behind the camera.</h2>
+      <p class="sub">A phone propped on a shelf is the most common camera crew in India. Dancers sending audition tapes, sign-language creators, teachers and small shops all film alone, and three things keep going wrong.</p>
+      <div class="grid g3 problem">
+        <div class="card"><h3>The preview lies</h3><p>You check the frame standing still. Then the performance moves: arms sweep out, you step sideways, a jump lifts your head out of the shot.</p></div>
+        <div class="card"><h3>You can't see the screen</h3><p>From where you stand, zoom, exposure and composition are guesswork.</p></div>
+        <div class="card"><h3>You find out too late</h3><p>The cut-off hand shows up at playback, after the light, the venue or your energy are gone.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="wrap">
+      <div class="eyebrow">How it works</div>
+      <h2>Six steps from "what are you filming?" to a usable take.</h2>
+      <p class="sub">Built for the person in front of the lens. Every step can be driven by voice or a hand gesture from across the room.</p>
+      <div class="steps">
+        <div class="step"><img src="screenshots/01-home-light.png" alt="Choosing a shot profile" loading="lazy" /><div class="eyebrow">Step 1</div><b>Choose a shot</b></div>
+        <div class="step"><img src="screenshots/02-preflight-light.png" alt="Pre-flight checks" loading="lazy" /><div class="eyebrow">Step 2</div><b>Pre-flight checks</b></div>
+        <div class="step"><img src="screenshots/03-rehearsal-light.png" alt="Rehearsal with spoken guidance" loading="lazy" /><div class="eyebrow">Step 3</div><b>Rehearse once</b></div>
+        <div class="step"><img src="screenshots/05-countdown-light.png" alt="Hands-free countdown" loading="lazy" /><div class="eyebrow">Step 4</div><b>Hands-free start</b></div>
+        <div class="step"><img src="screenshots/04-capture-dark.png" alt="Recording with live supervision" loading="lazy" /><div class="eyebrow">Step 5</div><b>Live supervision</b></div>
+        <div class="step"><img src="screenshots/06-review-light.png" alt="Take review" loading="lazy" /><div class="eyebrow">Step 6</div><b>Review and export</b></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap split">
+      <div>
+        <div class="eyebrow">The core idea</div>
+        <h2>Rehearsal mode frames the whole performance, not one pose.</h2>
+        <p class="sub" style="margin-bottom:0">During a 5–10 second dry run the pose model tracks 33 body points. When a hand or foot leaves the frame, its position is extrapolated from your own body proportions instead of being lost. A robust percentile envelope of everywhere you reached is then fitted inside the shot's safe region:</p>
+        <div class="formula">∀ t, ∀ i ∈ R(π) :  p<sub>t,i</sub>(zoom, ΔD, Δx) ∈ S<sub>π</sub></div>
+        <p class="sub" style="margin:0">Zoom is applied directly. Distance and position become spoken directions in your own left and right ("step back about half a metre"). A second, shorter rehearsal then confirms the plan.</p>
+      </div>
+      <ul class="check">
+        <li><b>Six profiles with their own rules.</b> Dance, Sign, Talk, Travel, Cooking, Product.</li>
+        <li><b>Live supervision.</b> Warns when a limb leaves the frame, the subject is lost, light drifts, the mic is too quiet or clipping, or the phone is bumped.</li>
+        <li><b>Compliance review.</b> A verdict against the shot's rules, five scores, and timestamped moments that seek the video.</li>
+        <li><b>Virtual camera operator.</b> Smooth automatic reframing, including vertical 9:16 for Reels and Shorts.</li>
+        <li><b>Smart photos.</b> Pose coaching, a smart shutter and best-of-burst ranking.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="eyebrow">Hands-free</div>
+      <h2>Control it from across the room.</h2>
+      <p class="sub">Hold a gesture briefly, or say a short command in English or Hindi: "start", "stop", "again", "take five photos", "rehearse", "closer", "wider". Only whole phrases count, so "don't stop the music" never stops the take.</p>
+      <div class="gest">
+        <div class="card"><div class="emoji">👍</div><h3>Thumb up</h3><p>Continue or start</p></div>
+        <div class="card"><div class="emoji">✋</div><h3>Open palm</h3><p>Stop</p></div>
+        <div class="card"><div class="emoji">✌️</div><h3>Victory</h3><p>Take a photo</p></div>
+        <div class="card"><div class="emoji">✊</div><h3>Closed fist</h3><p>End session</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="eyebrow">Architecture</div>
+      <h2>Two speeds: fast rules, slow reasoning.</h2>
+      <p class="sub">Everything time-critical runs in a deterministic loop with no model in the decision path, so it is quick, predictable and cool-running. The language model only wakes for free-form requests, and its tool calls are checked against a schema before anything happens.</p>
+      <div class="arch">
+        <div class="card">
+          <div class="eyebrow">Fast loop · 15–30 Hz</div>
+          <h3>Perception → Engine → Action</h3>
+          <p>MediaPipe pose, hands, face and segmentation, image and audio metrics and motion sensors feed a pure-Kotlin engine that plans framing and issues camera commands, speech and haptics.</p>
+          <div class="flow"><span>CameraX</span><i>→</i><span>FrameObs</span><i>→</i><span>Rules</span><i>→</i><span>FrameDecision</span></div>
+        </div>
+        <div class="card">
+          <div class="eyebrow">Slow loop · event-driven</div>
+          <h3>Voice → Grammar → LLM director</h3>
+          <p>A fixed bilingual grammar handles commands instantly. Anything else, like "keep my feet in and the lamp visible", goes to an on-device LiteRT-LM model that answers with validated tool calls.</p>
+          <div class="flow"><span>Speech</span><i>→</i><span>Grammar</span><i>→</i><span>LLM</span><i>→</i><span>Tool calls</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="results">
+    <div class="wrap">
+      <div class="eyebrow">Results</div>
+      <h2>A static preview keeps you in frame 61% of the time. Rehearsal: 100%.</h2>
+      <p class="sub">Synthetic movement takes (arm sweep, side step, jump, a hand leaving the frame), run through the engine with baselines and ablations.</p>
+      <div class="card" style="padding:8px 16px; overflow-x:auto">
+        <table>
+          <thead><tr><th>Condition</th><th class="num">Compliant takes</th><th class="num">Time in frame</th><th></th><th class="num">Subject scale</th></tr></thead>
+          <tbody>
+            <tr><td>Plain camera, framed from a static preview</td><td class="num">0 / 4</td><td class="num">61.0%</td><td><div class="bar"><div style="width:61%"></div></div></td><td class="num">0.786</td></tr>
+            <tr><td>Live guidance only, no rehearsal</td><td class="num">3 / 4</td><td class="num">90.4%</td><td><div class="bar"><div style="width:90.4%"></div></div></td><td class="num">0.799</td></tr>
+            <tr><td>Rehearsal without limb extrapolation</td><td class="num">3 / 4</td><td class="num">94.6%</td><td><div class="bar"><div style="width:94.6%"></div></div></td><td class="num">0.824</td></tr>
+            <tr><td>Rehearsal with max bounds instead of percentiles</td><td class="num">4 / 4</td><td class="num">100%</td><td><div class="bar"><div style="width:100%"></div></div></td><td class="num">0.791</td></tr>
+            <tr class="best"><td>Full RehearseCam</td><td class="num">4 / 4</td><td class="num">100%</td><td><div class="bar"><div style="width:100%"></div></div></td><td class="num">0.794</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">Synthetic scenarios from the project's replay harness, not field trials with people. A user study on real phones is next.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap grid g2">
+      <div class="card">
+        <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+        <h3>Private by design</h3>
+        <p>The app has no internet permission. Video, audio and body landmarks never leave the phone, and every model runs locally.</p>
+      </div>
+      <div class="card">
+        <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></div>
+        <h3>Tested without a phone</h3>
+        <p>219 automated tests, 19 synthetic scenarios and a replay harness that runs any session through the engine on a laptop.</p>
+      </div>
+    </div>
+    <div class="wrap" style="margin-top:32px">
+      <div class="stack">
+        <span>Kotlin</span><span>Jetpack Compose</span><span>CameraX</span><span>MediaPipe</span><span>YAMNet</span><span>LiteRT-LM</span><span>Media3</span><span>Hilt</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="cta">
+    <div class="wrap">
+      <div class="card">
+        <div class="eyebrow">Try it</div>
+        <h2>Film your next take with a crew.</h2>
+        <p class="sub" style="margin:0 auto 28px">Android 10 or newer. Install the APK, allow camera and microphone, and pick what you're filming.</p>
+        <div class="actions" style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
+          <a class="btn primary" href="https://github.com/princexpoddar/recam/releases/latest">Download for Android →</a>
+          <a class="btn" href="https://github.com/princexpoddar/recam#build-and-run">Build from source</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>RehearseCam · iQOO Builders Cup, India Edition · Open Innovation track</span>
+    <span><a href="https://github.com/princexpoddar/recam">GitHub</a> · MIT licence</span>
+  </div>
+</footer>
+
+</body>
+</html>
