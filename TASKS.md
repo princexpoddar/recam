@@ -13,9 +13,26 @@ The two tracks talk only through one frozen **contract** module (Step 0). Track 
 
 ---
 
-## 0. Step 0: shared skeleton (do once, before splitting, about 30 min)
+## Tools each person needs
 
-One person does this, pushes to `main`, and then both branch off. After Step 0, **nobody edits these files again** (see the rules in §4).
+| | Track A: Device | Track B: Engine |
+|---|---|---|
+| IDE | Android Studio | Any: IntelliJ IDEA Community, VS Code, or just a terminal |
+| SDKs | JDK 17+, Android SDK | JDK 17+ only |
+| Hardware | An Android phone (USB debugging on) | Laptop only |
+| Build | `./gradlew :app:installDebug` | `./gradlew :engine:<module>:test` |
+
+## 0. Step 0: shared skeleton ✅ done
+
+**Status:** built and pushed to `main`. `./gradlew :contracts:test` passes. Both people now branch from `main`:
+
+```
+git checkout main && git pull
+git checkout -b track-a-device    # Person A
+git checkout -b track-b-engine    # Person B
+```
+
+What Step 0 contains (for reference). It was done once, pushed to `main`, and then both branch off. After Step 0, **nobody edits these files again** (see the rules in §4).
 
 1. Gradle root: `settings.gradle.kts`, `build.gradle.kts`, `gradle/`, `gradlew*`, `gradle.properties`, `.gitignore`.
 2. Register **every** module of both tracks in `settings.gradle.kts` now, each with an empty `build.gradle.kts`, so no one has to touch root settings later:
@@ -30,11 +47,15 @@ One person does this, pushes to `main`, and then both branch off. After Step 0, 
 
 **Dependency versions:** each module declares its own dependencies with explicit versions inside its own `build.gradle.kts`. Do not use a shared version catalog, so the two tracks never conflict on it.
 
+**Pinned by the root build (Gradle 9.3.1):** Kotlin 2.1.20 (`org.jetbrains.kotlin.jvm`, `.android`, `.plugin.serialization`, `.plugin.compose`) and AGP 8.13.0 (`com.android.application`, `com.android.library`). Modules apply these by id with no version. Any other plugin (Hilt, KSP) is declared with a version in the module that uses it, and must match Kotlin 2.1.20 (for example KSP `2.1.20-x.y.z`).
+
 ---
 
 ## 1. The frozen contract (`contracts/`, package `com.rehearsecam.contracts`)
 
 All coordinates are normalised to [0, 1] in the current camera view unless the name says metres. Every type is `@Serializable`, because `FrameObs` JSON Lines is also the replay/log format (§6.2).
+
+The code lives in `contracts/src/main/kotlin/com/rehearsecam/contracts/` (`Observations.kt`, `Config.kt`, `Decisions.kt`, `Engine.kt`). Both tracks must read and write JSON only through **`ContractJson`** (`ContractJson.encodeLines` / `decodeLines` for session logs), so phone logs replay unchanged in the harness.
 
 ```kotlin
 // ---------- observations (produced by Track A, consumed by Track B) ----------
@@ -213,7 +234,7 @@ interface Engine {
 
 | Day | Track A | Track B |
 |---|---|---|
-| 16 | Step 0 (together, 30 min), A1–A3 | B1–B2 |
+| 16 | A1–A3 (Step 0 already done) | B1–B2 |
 | 17 | A4–A6 | B3–B4 |
 | 18 | A7–A9 | B5–B6 |
 | 19 | A10, start A11 | B7–B8 |
