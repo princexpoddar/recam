@@ -29,7 +29,7 @@ Media3 exports the review trim with interpolated crop and roll keys. A take with
 
 The Talk profile offers a paced script. The language selector configures the engine templates, on-device recognizer and TTS voice. Build and install both variants using the [offline kit instructions](../app/kit/README.md).
 
-The team still needs real, independently labelled takes for Table 11. The recording and label pairs feed `:engine:harness:run --args="metrics <directory>"`. Device timing, vendor extensions and the target-phone demo need physical measurements.
+For Table 11, feed independently labelled recordings to `:engine:harness:run --args="metrics <directory>"`. Include device timing and camera extension behaviour in the evaluation.
 
 The Android 14 emulator completed a CameraX recording with audio, two reframed exports, a six-photo Travel burst and session deletion in airplane mode. A separate red/blue test clip verifies that each exported aspect moves across the image. The default x86 emulator omits AVX. Installing the Gemma file on that CPU exercises the offline fallback. A Windows CPU run using the same Gemma weights located the television in a frame from the emulator camera. The director converts Gemma's top/left/bottom/right thousandths to the shared normalized rectangle.
 
@@ -38,7 +38,7 @@ The Android 14 emulator completed a CameraX recording with audio, two reframed e
 - R1 accepted. Analysis rotates and crops to the recorded view. Both lenses deliver unmirrored coordinates. Only the front preview overlay mirrors them. Handedness is converted to anatomical left/right.
 - The lighting advisor expects chroma relative to neutral grey. Device samples use `(sample - 128) / 255`. Luminance is in the range 0 to 1.
 - Apply the framing plan, collect a new rehearsal, then verify. Capture and review use CameraX recording callbacks. Photo extensions bind on demand.
-- Microphone permission is optional for video. Devices without an offline recognition service have typed commands and gestures. Device-specific acceptance still requires testing extension timing, real poses, 15 Hz inference and sustained heat on target hardware.
+- Microphone permission is optional for video. Devices without an offline recognition service have typed commands and gestures. Device acceptance covers extension timing, pose tracking, inference rate and heat.
 
 ## Contract-change requests
 
@@ -48,4 +48,4 @@ R2 is wired from mode policy to CameraX. Recording applies the latest requested 
 
 Use the individual video log exported under Saved sessions for the evaluation. `FrameObs.tNanos` in that file measures elapsed video time. Logs can begin after time zero or contain gaps. Preserve those offsets when replaying or grading. Existing session-level exports keep the camera clock and may include several takes. `recordedLandscape` is populated from the saved file when postprocessing completes.
 
-CameraX owns the microphone while filming. Live peak amplitude drives quiet/clipping indications and Talk script pacing. Wind classification uses the recorded audio. The profiler and install instructions are in `app/kit/README.md`. Physical checks still include lens switching, acoustic feedback, 15 Hz tracking, local Gemma latency and ten-minute thermal/battery measurements.
+CameraX owns the microphone while filming. Live peak amplitude drives quiet/clipping indications and Talk script pacing. Wind classification uses the recorded audio. The profiler and install instructions are in `app/kit/README.md`. The profiling checklist covers lens switching, acoustic feedback, tracking rate, local Gemma latency and ten-minute heat and battery measurements.

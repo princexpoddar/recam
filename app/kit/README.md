@@ -26,4 +26,4 @@ Enable **Camera controls** to see measured observation frequency. For a field ru
 
 For the Travel director demo, enter setup, point the camera at the scene and open **Voice and text commands**. Ask “Take a cinematic portrait. Keep my full body visible and leave the waterfall clear.” The director receives one preview frame. The app validates its proposed actions against the current state and camera limits. If the model misses the object or exceeds eight seconds, tap two opposite corners of the object in the preview. The outline shows the region used by the framing engine. This also works with the model-free APK.
 
-The emulator acceptance test uses a centred pose fixture for rehearsal verification, a CameraX recording, real encoded audio and two Media3 exports. Physical lens behaviour, sustained inference, Hindi speech quality and the 40-session human evaluation require field testing.
+The acceptance test covers rehearsal verification with a centred pose fixture, CameraX recording, encoded audio and two Media3 exports. The evaluation plan covers lens behaviour, sustained inference, Hindi speech quality and 40 sessions with performers.

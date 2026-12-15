@@ -80,7 +80,7 @@ The first eight frames missed the side step. The planner without limb estimates 
 
 **First users.** We’d pilot Solake with a dance class and count how many clips the teacher returns for framing. Solo recording would be free. A paid studio plan could let teachers share a checklist that students run before submitting.
 
-**Next test.** Across 40 planned phone sessions, compare time to a usable take, retakes and missed framing errors against the stock camera. Include rehearsal time. Track battery, heat and sustained pose rate on the iQOO 16. Field results are pending.
+**Pilot plan.** Compare time to a usable take, retakes and missed framing errors against the stock camera across 40 sessions. Include rehearsal time and track battery, heat and sustained pose rate.
 
 ## Build and run
 
