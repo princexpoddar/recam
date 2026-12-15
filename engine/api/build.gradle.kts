@@ -15,6 +15,7 @@ kotlin {
 
 dependencies {
     api(project(":contracts"))
+    implementation(project(":engine:framing"))
     testImplementation(kotlin("test"))
 }
 

@@ -12,37 +12,42 @@ import com.rehearsecam.contracts.FrameDecision
 import com.rehearsecam.contracts.FrameObs
 import com.rehearsecam.contracts.FramingPlan
 import com.rehearsecam.contracts.Lang
-import com.rehearsecam.contracts.NormRect
 import com.rehearsecam.contracts.RankedPhoto
 import com.rehearsecam.contracts.SessionState
 import com.rehearsecam.contracts.ShotSpec
 import com.rehearsecam.contracts.TakeReport
 import com.rehearsecam.contracts.Utterance
 import com.rehearsecam.contracts.VerifyResult
+import com.rehearsecam.framing.Framing
 
 /**
- * The Track B engine. Skeleton only: onFrame returns a neutral decision until the modules land.
- * Each unimplemented method names the TASKS.md task that fills it in.
+ * The Track B engine. onFrame runs the framing rules (B3); utterances, camera commands and the shutter
+ * come with later tasks. Each unimplemented method names the TASKS.md task that fills it in.
  */
 class DefaultEngine : Engine {
     private var spec: ShotSpec? = null
     private var device: DeviceProfile? = null
     private var lang: Lang = Lang.EN
+    private var framing: Framing? = null
 
     override fun configure(spec: ShotSpec, device: DeviceProfile, lang: Lang) {
         this.spec = spec
         this.device = device
         this.lang = lang
+        this.framing = Framing(spec)
     }
 
-    override fun onFrame(obs: FrameObs, state: SessionState): FrameDecision = FrameDecision(
-        findings = emptyList(),
-        utterances = emptyList(),
-        camera = emptyList(),
-        fireShutter = false,
-        envelope = null,
-        safeRegion = NormRect(0f, 0f, 1f, 1f),
-    )
+    override fun onFrame(obs: FrameObs, state: SessionState): FrameDecision {
+        val f = checkNotNull(framing) { "configure() must be called before onFrame()" }.update(obs, state)
+        return FrameDecision(
+            findings = f.findings,
+            utterances = emptyList(), // B4
+            camera = emptyList(),     // B6, B9
+            fireShutter = false,      // B10
+            envelope = f.model.envelope,
+            safeRegion = f.model.safeRegion,
+        )
+    }
 
     override fun calibrate(frames: List<FrameObs>): BodyCalibration = TODO("B5")
     override fun planFraming(rehearsal: List<FrameObs>, cal: BodyCalibration?): FramingPlan = TODO("B5")

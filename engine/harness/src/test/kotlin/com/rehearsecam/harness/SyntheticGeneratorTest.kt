@@ -1,6 +1,8 @@
 package com.rehearsecam.harness
 
 import com.rehearsecam.contracts.FrameObs
+import com.rehearsecam.contracts.Lang
+import com.rehearsecam.contracts.Profile
 import com.rehearsecam.contracts.SessionState
 import com.rehearsecam.engine.DefaultEngine
 import com.rehearsecam.harness.synthetic.Bp
@@ -182,7 +184,8 @@ class SyntheticGeneratorTest {
     @Test
     fun replayCallsTheEngineOncePerFrame() {
         val frames = take("clean").frames
-        val decisions = replay(DefaultEngine(), frames, SessionState.CAPTURE, PrintStream(ByteArrayOutputStream()))
+        val engine = DefaultEngine().apply { configure(Defaults.shotSpec(Profile.DANCE), Defaults.device, Lang.EN) }
+        val decisions = replay(engine, frames, SessionState.CAPTURE, PrintStream(ByteArrayOutputStream()))
         assertEquals(frames.size, decisions.size)
     }
 }

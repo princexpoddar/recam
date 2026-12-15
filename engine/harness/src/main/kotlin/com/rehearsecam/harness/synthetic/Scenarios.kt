@@ -1,6 +1,7 @@
 package com.rehearsecam.harness.synthetic
 
 import com.rehearsecam.contracts.AudioObs
+import com.rehearsecam.contracts.NormRect
 import com.rehearsecam.contracts.Profile
 import kotlin.math.PI
 import kotlin.math.cos
@@ -16,10 +17,13 @@ class Scenario(
     val camera: CameraModel = CameraModel(),
     val body: Body = Body(),
     val withHands: Boolean = true,
+    /** Keep-clear regions the scenario is designed for (goes into the ShotSpec when replaying). */
+    val keepClear: Map<String, NormRect> = emptyMap(),
     val script: (t: Double) -> FrameSpec,
 )
 
 private val MUSIC = AudioObs(rmsDb = -22f, clippedFraction = 0f, labels = mapOf("Music" to 0.8f))
+private val SPEECH = AudioObs(rmsDb = -28f, clippedFraction = 0f, labels = mapOf("Speech" to 0.7f))
 
 /** 0 → 1 → 0 smoothly over [period] seconds. */
 private fun wave(t: Double, period: Double) = (1 - cos(2 * PI * t / period)) / 2
@@ -110,7 +114,45 @@ object Scenarios {
             "backlit", "Bright window behind the subject: background much brighter than the face.",
             Profile.TALK, 6.0,
         ) { FrameSpec(BodyPose(), scene = Scene.BACKLIT) },
+
+        Scenario(
+            "audio_silence", "Talking head whose microphone goes silent (−60 dBFS) from 2.0 s.",
+            Profile.TALK, 8.0,
+        ) { t ->
+            FrameSpec(
+                BodyPose(),
+                audio = if (t >= 2.0) AudioObs(rmsDb = -60f, clippedFraction = 0f, labels = mapOf("Silence" to 0.9f)) else SPEECH,
+            )
+        },
+
+        Scenario(
+            "audio_clipping", "Speaker too close to the microphone: 3 % of samples clip from 3.0 s to 5.0 s.",
+            Profile.TALK, 8.0,
+        ) { t ->
+            FrameSpec(
+                BodyPose(),
+                audio = if (t >= 3.0 && t < 5.0) AudioObs(rmsDb = -2f, clippedFraction = 0.03f, labels = mapOf("Speech" to 0.8f)) else SPEECH,
+            )
+        },
+
+        Scenario(
+            "wind", "Outdoor travel shot; wind noise (classifier score 0.8) from 2.0 s.",
+            Profile.TRAVEL, 7.0,
+        ) { t ->
+            FrameSpec(
+                BodyPose(),
+                audio = if (t >= 2.0) AudioObs(rmsDb = -18f, clippedFraction = 0f, labels = mapOf("Wind" to 0.8f)) else SPEECH,
+            )
+        },
+
+        Scenario(
+            "travel_keep_clear",
+            "Travel shot: subject steps 1.2 m to the image right from 1.0 s, into the area a landmark should keep " +
+                "(keep-clear region \"landmark\": x 0.75–0.98, y 0.30–0.90), and stays there.",
+            Profile.TRAVEL, 6.0, keepClear = mapOf("landmark" to NormRect(0.75f, 0.30f, 0.98f, 0.90f)),
+        ) { t -> FrameSpec(BodyPose(rootX = 1.2 * ramp(t, 1.0, 3.0))) },
     )
+
 
     fun byName(name: String): Scenario? = all.firstOrNull { it.name == name }
 }

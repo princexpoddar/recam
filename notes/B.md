@@ -8,6 +8,7 @@ Status and contract-change requests. Only Person B edits this file.
 |---|---|---|
 | B1 | Done | `:engine:harness`: stick-figure FrameObs generator (10 scenarios), JSONL I/O via ContractJson, replay CLI. `DefaultEngine` skeleton in `:engine:api` (neutral decisions, other methods `TODO("Bn")`). |
 | B2 | Done | `:engine:core`: rect geometry, `Margins`/safe region (Eq. 1), zoom transform, aspect-correct distance, `quantile`, `OneEuroFilter` + `LandmarkSmoother`, `VisibilityHysteresis` (out < 0.4 ×3, in > 0.6), `Persistence` timer, `Units.spokenDistance`, `UserFrame` (all left/right mapping). Mirroring tested over all 16 camera/mirror/facing combinations. |
+| B3 | Done | `:engine:framing`: Table 4 profiles (`Profiles`, `BodyParts`), `FrameModeler` → `FrameModel` (smoothed pose, per-point in-frame with hysteresis, required-out with exit edge, envelope, safe region, keep-clear overlap, 1 s face-luma average), `RuleEngine` with the Table 7 detectors, `Framing` facade. `DefaultEngine.onFrame` now returns findings, envelope and safe region. Each detector is tested on its own fixture; the clean take is quiet for all 6 profiles × 7 states. |
 
 ### Harness quick reference
 
@@ -17,7 +18,28 @@ Status and contract-change requests. Only Person B edits this file.
 ./gradlew :engine:harness:run --args="fixtures/backlit.jsonl --state SETUP --lang HI"
 ```
 
-Scenarios: clean, tpose, dance_armsweep, side_step, jump, hand_out, subject_lost, phone_bump, dark_scene, backlit.
+Scenarios: clean, tpose, dance_armsweep, side_step, jump, hand_out, subject_lost, phone_bump, dark_scene, backlit,
+audio_silence, audio_clipping, wind, travel_keep_clear (with keep-clear region "landmark").
+
+### Findings reference (for Track A's HUD and for B4 templates)
+
+`FrameDecision.findings` is level-triggered: every active finding on every frame. `params["onset"] == "true"` marks the
+first frame a finding reaches a severity (log → INFO, alert → GUIDANCE/CRITICAL), so speech and haptics can fire once.
+During CAPTURE, dance (or `ShotSpec.silentDuringTake`) downgrades all alerts to INFO.
+
+| Code | Params | Log / alert after | Active in states |
+|---|---|---|---|
+| LIMB_OUT | part (`left_hand`, `right_foot`, `head`, ...: the user's anatomical side), side (`left`/`right` in the user's frame, `top`, `bottom`, `hidden`), heldMs | 300 ms / 1 s | SETUP, ARMED, CAPTURE |
+| SUBJECT_LOST (CRITICAL) | heldMs | 300 ms / 1 s | SETUP, ARMED, CAPTURE |
+| PHONE_MOVED (CRITICAL) | deg, shock | immediately, stays until re-armed | ARMED, CAPTURE |
+| TILT | deg (whole) | 500 ms | PREFLIGHT, SETUP, ARMED |
+| LIGHT_DRIFT | direction (`dark`/`bright`), luma | 2 s outside 0.30–0.70 | SETUP, ARMED, CAPTURE |
+| AUDIO_SILENCE | db | 3 s below −50 dBFS, speech profiles only | CAPTURE |
+| AUDIO_CLIPPING | fraction | 300 ms above 1 % | CAPTURE |
+| WIND | score | 2 s above 0.5 | CAPTURE |
+| KEEP_CLEAR_BLOCKED | label, overlap | 1 s above 30 % | SETUP, ARMED, CAPTURE |
+
+Thermal pressure (Table 7) is not here: it is Track A's thermal governor.
 `SyntheticGenerator.generate(...)` also returns the noise-free true landmarks (`SyntheticTake.truth`) for checking estimators such as B5's extrapolation.
 Real phone sessions go in `engine/harness/fixtures/real/` (kept in git).
 

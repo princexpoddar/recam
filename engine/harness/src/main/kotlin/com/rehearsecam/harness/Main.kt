@@ -59,8 +59,9 @@ private fun replayCommand(args: List<String>, out: PrintStream): Int {
         return 1
     }
     val opts = parseOptions(args.drop(1)) ?: run { out.print(USAGE); return 2 }
+    val scenario = Scenarios.byName(file.nameWithoutExtension)
     val profile = opts["profile"]?.let { enumOrNull<Profile>(it) ?: return badOption(out, "profile", it) }
-        ?: Scenarios.byName(file.nameWithoutExtension)?.profile
+        ?: scenario?.profile
         ?: Profile.DANCE
     val state = opts["state"]?.let { enumOrNull<SessionState>(it) ?: return badOption(out, "state", it) } ?: SessionState.CAPTURE
     val lang = opts["lang"]?.let { enumOrNull<Lang>(it) ?: return badOption(out, "lang", it) } ?: Lang.EN
@@ -68,7 +69,7 @@ private fun replayCommand(args: List<String>, out: PrintStream): Int {
     val frames = SessionIo.read(file)
     out.println("Replaying ${file.name}: ${frames.size} frames, profile=$profile, state=$state, lang=$lang")
     val engine: Engine = DefaultEngine()
-    engine.configure(Defaults.shotSpec(profile), Defaults.device, lang)
+    engine.configure(Defaults.shotSpec(profile, scenario?.keepClear ?: emptyMap()), Defaults.device, lang)
     replay(engine, frames, state, out)
     return 0
 }

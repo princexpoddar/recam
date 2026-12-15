@@ -2,6 +2,7 @@ package com.rehearsecam.harness
 
 import com.rehearsecam.contracts.CaptureMode
 import com.rehearsecam.contracts.DeviceProfile
+import com.rehearsecam.contracts.NormRect
 import com.rehearsecam.contracts.Profile
 import com.rehearsecam.contracts.ShotSpec
 
@@ -21,10 +22,10 @@ object Defaults {
         supports60fps = true,
     )
 
-    fun shotSpec(profile: Profile) = ShotSpec(
+    fun shotSpec(profile: Profile, keepClear: Map<String, NormRect> = emptyMap()) = ShotSpec(
         profile = profile,
         mustVisible = emptyList(),
-        keepClear = emptyMap(),
+        keepClear = keepClear,
         landscape = profile == Profile.DANCE || profile == Profile.TRAVEL,
     )
 }
