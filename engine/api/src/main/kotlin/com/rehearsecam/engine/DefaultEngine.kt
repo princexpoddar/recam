@@ -20,6 +20,7 @@ import com.rehearsecam.contracts.Utterance
 import com.rehearsecam.contracts.VerifyResult
 import com.rehearsecam.framing.Framing
 import com.rehearsecam.framing.Templates
+import com.rehearsecam.rehearsal.RehearsalPlanner
 
 /**
  * The Track B engine. onFrame runs the framing rules (B3) and guidance (B4); camera commands and the shutter
@@ -30,12 +31,14 @@ class DefaultEngine : Engine {
     private var device: DeviceProfile? = null
     private var lang: Lang = Lang.EN
     private var framing: Framing? = null
+    private var rehearsal: RehearsalPlanner? = null
 
     override fun configure(spec: ShotSpec, device: DeviceProfile, lang: Lang) {
         this.spec = spec
         this.device = device
         this.lang = lang
         this.framing = Framing(spec, lang)
+        this.rehearsal = RehearsalPlanner(spec, device, lang)
     }
 
     override fun onFrame(obs: FrameObs, state: SessionState): FrameDecision {
@@ -50,9 +53,11 @@ class DefaultEngine : Engine {
         )
     }
 
-    override fun calibrate(frames: List<FrameObs>): BodyCalibration = TODO("B5")
-    override fun planFraming(rehearsal: List<FrameObs>, cal: BodyCalibration?): FramingPlan = TODO("B5")
-    override fun verify(frames: List<FrameObs>): VerifyResult = TODO("B5")
+    override fun calibrate(frames: List<FrameObs>): BodyCalibration = planner().calibrate(frames)
+    override fun planFraming(rehearsal: List<FrameObs>, cal: BodyCalibration?): FramingPlan = planner().plan(rehearsal, cal)
+    override fun verify(frames: List<FrameObs>): VerifyResult = planner().verify(frames)
+
+    private fun planner() = checkNotNull(rehearsal) { "configure() must be called first" }
     override fun rankBurst(frames: List<BurstFrame>): List<RankedPhoto> = TODO("B10")
     override fun review(takeLog: List<FrameObs>): TakeReport = TODO("B7")
     override fun rankTakes(reports: List<TakeReport>): List<Int> = TODO("B12")

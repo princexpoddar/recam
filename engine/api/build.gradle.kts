@@ -16,6 +16,7 @@ kotlin {
 dependencies {
     api(project(":contracts"))
     implementation(project(":engine:framing"))
+    implementation(project(":engine:rehearsal"))
     testImplementation(kotlin("test"))
 }
 

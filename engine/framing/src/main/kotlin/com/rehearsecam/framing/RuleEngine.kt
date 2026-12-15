@@ -27,6 +27,7 @@ object FindingCodes {
     /** params: metres, direction (back/closer). */
     const val DISTANCE = "DISTANCE"
     const val RAISE_PHONE = "RAISE_PHONE"
+    const val LOWER_PHONE = "LOWER_PHONE"
     /** params: direction (in/out). */
     const val ZOOMING = "ZOOMING"
     const val CALIBRATE = "CALIBRATE"
@@ -49,7 +50,7 @@ object FindingCodes {
     /** Every code the guidance templates must render. */
     val ALL: List<String> = listOf(
         LIMB_OUT, SUBJECT_LOST, PHONE_MOVED, TILT, LIGHT_DRIFT, AUDIO_SILENCE, AUDIO_CLIPPING, WIND, KEEP_CLEAR_BLOCKED,
-        SHIFT_X, DISTANCE, RAISE_PHONE, ZOOMING, CALIBRATE, REHEARSE, VERIFY, BACKLIT, SIDE_SHADOW, COLOUR_CAST,
+        SHIFT_X, DISTANCE, RAISE_PHONE, LOWER_PHONE, ZOOMING, CALIBRATE, REHEARSE, VERIFY, BACKLIT, SIDE_SHADOW, COLOUR_CAST,
         LOW_LIGHT, POSE, READY, COUNTDOWN, MIC_CLOSER, WIPE_LENS, TAKE_DONE,
     )
 
