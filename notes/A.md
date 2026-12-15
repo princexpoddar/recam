@@ -21,6 +21,8 @@ A separate manual take lasted 9.029 seconds at 1280×720. This emulator uses the
 
 ### Remaining scope
 
+A11 has a camera-tool validator in `:director`. It checks model argument types, active session state, lens limits, available modes, low-light support and metering regions before producing frozen camera commands. Run `./gradlew :director:testDebugUnitTest` to test this component. Connecting the local model and routing its calls into the running app are still open.
+
 A11–A14 cover the optional local language-model director, reframed export, additional scene and audio models, and finale kit. The pushed device build uses the local pose, gesture and face models. Open-ended speech currently reports an unknown command. Voice input needs an installed on-device recognizer.
 
 ### Integration agreements
