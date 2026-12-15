@@ -14,7 +14,7 @@ import org.junit.Rule
 import org.junit.Test
 import java.io.File
 
-/** Acceptance test for the device track with the canned engine and a real CameraX recording. */
+/** Acceptance test for the device track with the production engine and a real CameraX recording. */
 class DeviceCaptureTest {
     @get:Rule(order = 0) val permissions: GrantPermissionRule = GrantPermissionRule.grant(
         Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
@@ -41,7 +41,16 @@ class DeviceCaptureTest {
             ui.waitUntil(90_000) { logDirectory.listFiles().orEmpty().any {
                 it.nameWithoutExtension !in existing && it.length() > 0
             } }
+            // The emulator has an empty virtual room. Supply a centred pose for verification only.
+            fun centredPose() = ui.runOnUiThread {
+                val session = androidx.lifecycle.ViewModelProvider(ui.activity)[SessionController::class.java]
+                val frame = requireNotNull(session.latest)
+                val pose = List(33) { i -> com.rehearsecam.contracts.Lm(.45f + (i % 2)*.1f,.32f+i*.011f) }
+                session.observe(frame.copy(tNanos = frame.tNanos + 1, pose = pose))
+            }
+            centredPose()
             action("Plan framing")
+            centredPose()
             action("Verify new rehearsal")
             action("Start take")
             ui.waitUntil(60_000) { ui.onAllNodesWithText("Stop take").fetchSemanticsNodes().isNotEmpty() }
@@ -55,6 +64,28 @@ class DeviceCaptureTest {
                 assertTrue(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() >= 1000)
                 assertNotNull(retriever.getFrameAtTime(500_000,MediaMetadataRetriever.OPTION_CLOSEST_SYNC))
             } finally { retriever.release() }
+            for (aspect in com.rehearsecam.contracts.Aspect.entries) {
+                val portrait = aspect == com.rehearsecam.contracts.Aspect.VERTICAL_9_16
+                val report = com.rehearsecam.contracts.TakeReport(emptyMap(),emptyList(),null,"",100,1200,0f)
+                val exported = kotlinx.coroutines.runBlocking {
+                    exportTake(context,uri,report,aspect) { _, w, h ->
+                        val ratio = (if (portrait) 9f/16 else 16f/9) * h / w
+                        val width = minOf(1f,ratio)*.6f
+                        val height = minOf(1f,1f/ratio)*.6f
+                        listOf(com.rehearsecam.contracts.CropKey(0,.4f,.5f,width,height,0f),
+                            com.rehearsecam.contracts.CropKey(1_000_000_000,.6f,.5f,width,height,2f))
+                    }
+                }
+                try {
+                    val metadata = MediaMetadataRetriever()
+                    try {
+                        metadata.setDataSource(context,exported)
+                        val frame = requireNotNull(metadata.getFrameAtTime(500_000))
+                        assertEquals(portrait,frame.height > frame.width)
+                        assertTrue(metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() in 800..1400)
+                    } finally { metadata.release() }
+                } finally { context.contentResolver.delete(exported,null,null) }
+            }
             action("Another take")
             action("End session")
             val session = archive.sessions().single { it.id !in existing }

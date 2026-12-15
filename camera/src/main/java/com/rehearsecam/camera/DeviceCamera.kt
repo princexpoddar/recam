@@ -205,6 +205,7 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
         saved
     }
 
+    val supportsBoost get() = ::camera.isInitialized && camera.cameraInfo.isLowLightBoostSupported
     val supervisesVideo get() = ::video.isInitialized && video in bound && bound.any { it is ImageAnalysis }
 
     fun start(onStarted: () -> Unit, onFinish: (Uri?, String?) -> Unit) {
