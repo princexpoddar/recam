@@ -1,0 +1,99 @@
+package com.rehearsecam.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.rehearsecam.contracts.Profile
+import com.rehearsecam.contracts.SessionState.*
+import dagger.hilt.android.AndroidEntryPoint
+
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+    var talkKey: ((Boolean) -> Unit)? = null
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val talk = talkKey
+        val keys = listOf(android.view.KeyEvent.KEYCODE_VOLUME_UP, android.view.KeyEvent.KEYCODE_VOLUME_DOWN,
+            android.view.KeyEvent.KEYCODE_HEADSETHOOK, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        if (talk != null && event.keyCode in keys) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) talk(true)
+            if (event.action == android.view.KeyEvent.ACTION_UP) talk(false)
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { MaterialTheme { SessionScreen() } }
+    }
+}
+
+@Composable
+internal fun SessionScreen(session: SessionController = viewModel()) {
+    val stage = session.state
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val controls = rememberCameraControls(stage !in listOf(IDLE, REVIEW), session)
+    BackHandler(enabled = stage != IDLE) {
+        if (stage == CAPTURE) { if (!controls.busy) controls.stop() } else session.finish()
+    }
+    Surface(modifier = Modifier.fillMaxSize()) {
+        Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("RehearseCam", style = MaterialTheme.typography.headlineLarge)
+            Text(stage.name.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.titleLarge)
+            if (stage == IDLE) {
+                Text("Choose your shot")
+                Profile.entries.chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        row.forEach { profile ->
+                            FilterChip(selected = session.profile == profile, onClick = { session.select(profile) },
+                                label = { Text(profile.name.lowercase().replaceFirstChar { it.uppercase() }) })
+                        }
+                    }
+                }
+            } else Text(session.profile.name.lowercase().replaceFirstChar { it.uppercase() })
+            if (session.prompt.isNotBlank()) Text(session.prompt)
+            if (stage == REVIEW) session.report?.let { ReviewPanel(session.media,it) }
+            if (stage !in listOf(IDLE, REVIEW)) CameraPanel(controls, session)
+            if (stage != IDLE) InputPanel(controls) { text ->
+                val command = session.parse(text)
+                if (command != null) dispatch(command,session,controls,scope)
+                else controls.message = "Unknown command: $text"
+            }
+            if (stage == REVIEW && controls.message.isNotBlank()) Text(controls.message)
+            Button(enabled = !controls.busy && (stage != PREFLIGHT || controls.preflightOk && controls.ready) &&
+                (stage !in listOf(ARMED, CAPTURE) || controls.ready),
+                onClick = {
+                    when (stage) {
+                        ARMED -> controls.start(session)
+                        CAPTURE -> controls.stop()
+                        else -> session.advance()
+                    }
+                }) {
+                Text(when (stage) {
+                    IDLE -> "Prepare shot"
+                    PREFLIGHT -> "Continue to setup"
+                    SETUP -> "Rehearse"
+                    REHEARSAL -> if (session.plan == null) "Plan framing" else "Verify new rehearsal"
+                    ARMED -> "Start take"
+                    CAPTURE -> "Stop take"
+                    REVIEW -> "Another take"
+                })
+            }
+            if (stage !in listOf(IDLE, CAPTURE)) OutlinedButton(onClick = session::finish) { Text("End session") }
+            session.archive?.let {
+                if (stage == IDLE) ArchivePanel(it)
+                it.error.collectAsState().value?.let { message -> Text(message) }
+            }
+        }
+    }
+}

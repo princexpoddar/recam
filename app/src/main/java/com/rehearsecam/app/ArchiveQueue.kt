@@ -1,0 +1,24 @@
+package com.rehearsecam.app
+
+import android.content.Context
+import com.rehearsecam.data.SessionArchive
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.util.concurrent.Executors
+import javax.inject.Inject
+
+/** One FIFO preserves ordering across camera callbacks, file export, and session deletion. */
+class ArchiveQueue @Inject constructor(@ApplicationContext context: Context) : AutoCloseable {
+    private val worker = Executors.newSingleThreadExecutor()
+    private val archive by lazy { SessionArchive(context) }
+    val error = MutableStateFlow<String?>(null)
+    val history = MutableStateFlow(emptyList<com.rehearsecam.data.Session>())
+    fun submit(block: SessionArchive.() -> Unit) {
+        worker.execute {
+            try { archive.block() }
+            catch (e: Exception) { error.value = e.message ?: "Session storage failed" }
+        }
+    }
+    fun refresh() = submit { history.value = sessions() }
+    override fun close() { submit { close() }; worker.shutdown() }
+}
