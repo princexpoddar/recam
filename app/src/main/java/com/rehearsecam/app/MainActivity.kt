@@ -1,0 +1,63 @@
+package com.rehearsecam.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.rehearsecam.contracts.Profile
+import com.rehearsecam.contracts.SessionState.*
+import dagger.hilt.android.AndroidEntryPoint
+
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { MaterialTheme { SessionScreen() } }
+    }
+}
+
+@Composable
+internal fun SessionScreen(session: SessionController = viewModel()) {
+    val stage = session.state
+    BackHandler(enabled = stage != IDLE) { session.finish() }
+    Surface(modifier = Modifier.fillMaxSize()) {
+        Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("RehearseCam", style = MaterialTheme.typography.headlineLarge)
+            Text(stage.name.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.titleLarge)
+            if (stage == IDLE) {
+                Text("Choose your shot")
+                Profile.entries.chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        row.forEach { profile ->
+                            FilterChip(selected = session.profile == profile, onClick = { session.select(profile) },
+                                label = { Text(profile.name.lowercase().replaceFirstChar { it.uppercase() }) })
+                        }
+                    }
+                }
+            } else Text(session.profile.name.lowercase().replaceFirstChar { it.uppercase() })
+            session.decision?.utterances?.firstOrNull()?.let { Text(it.text) }
+            if (stage == REVIEW) session.report?.let { Text(it.recommendation) }
+            Button(onClick = session::advance) {
+                Text(when (stage) {
+                    IDLE -> "Prepare shot"
+                    PREFLIGHT -> "Continue to setup"
+                    SETUP -> "Rehearse"
+                    REHEARSAL -> "Check framing"
+                    ARMED -> "Start take"
+                    CAPTURE -> "Stop take"
+                    REVIEW -> "Another take"
+                })
+            }
+            if (stage != IDLE) OutlinedButton(onClick = session::finish) { Text("End session") }
+        }
+    }
+}
