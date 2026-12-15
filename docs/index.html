@@ -33,6 +33,7 @@
   header.nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 64px; }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; text-decoration: none; }
   .brand img { width: 32px; height: 32px; border-radius: 9px; }
+  nav { white-space: nowrap; }
   nav a { color: var(--muted-fg); text-decoration: none; font-size: 14px; margin-left: 22px; }
   nav a:hover { color: var(--fg); }
   @media (max-width: 700px) { nav a.hide-sm { display: none; } }
@@ -105,6 +106,10 @@
   .stack { display: flex; flex-wrap: wrap; gap: 8px; }
   .stack span { padding: 6px 14px; border: 1px solid var(--border); border-radius: 999px; font-size: 14px; background: var(--card); }
 
+  .demo { padding-top: 24px; }
+  .demo .player { border-radius: 24px; overflow: hidden; border: 1px solid var(--border); background: #09090B; aspect-ratio: 16 / 9; box-shadow: 0 30px 80px -30px rgba(0, 0, 0, .45); }
+  .demo video { display: block; width: 100%; height: 100%; }
+
   .cta { text-align: center; }
   .cta .card { padding: 48px 24px; }
   footer { border-top: 1px solid var(--border); padding: 28px 0; color: var(--muted-fg); font-size: 14px; }
@@ -117,6 +122,7 @@
   <div class="wrap">
     <a class="brand" href="#"><img src="screenshots/00-icon-light.png" alt="" />Solake</a>
     <nav>
+      <a href="#demo">Demo</a>
       <a class="hide-sm" href="#how">How it works</a>
       <a class="hide-sm" href="#results">Results</a>
       <a href="https://github.com/princexpoddar/solake">GitHub</a>
@@ -131,11 +137,26 @@
     <p class="lede">Show Solake your widest move. It adjusts the zoom, tells you where to stand and checks the move again before you record.</p>
     <div class="actions">
       <a class="btn primary" href="https://github.com/princexpoddar/solake/releases/latest">Download for Android →</a>
+      <a class="btn" href="#demo">▶ Watch the demo</a>
       <a class="btn" href="Solake-Brief.pdf">Read the brief</a>
       <a class="btn" href="Solake-Pitch.pdf">View the pitch</a>
     </div>
     <img class="banner" src="screenshots/banner.png" alt="Solake screens: choosing a shot, rehearsal, recording and review" />
   </div>
+
+  <section id="demo" class="demo">
+    <div class="wrap">
+      <div class="eyebrow">Demo · 1:27</div>
+      <h2>See a whole session, start to finish.</h2>
+      <p class="sub">Rehearsal, framing plan, self-check, recording and review. The app screens, guidance and scores are the app's own; the camera feed and the dancer are simulated.</p>
+      <div class="player">
+        <video controls playsinline preload="metadata" poster="screenshots/demo-poster.jpg">
+          <source src="solake-demo.mp4" type="video/mp4" />
+          <a href="solake-demo.mp4">Download the demo video</a>
+        </video>
+      </div>
+    </div>
+  </section>
 
   <section>
     <div class="wrap">
