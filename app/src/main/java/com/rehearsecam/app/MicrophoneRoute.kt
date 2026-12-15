@@ -2,7 +2,7 @@ package com.rehearsecam.app
 
 import android.content.Context
 import android.media.*
-import androidx.compose.material3.Text
+import com.rehearsecam.app.ui.CheckRow
 import androidx.compose.runtime.*
 
 @Composable
@@ -24,5 +24,5 @@ internal fun MicrophoneRoute(context: Context) {
         manager.registerAudioDeviceCallback(callback,android.os.Handler(android.os.Looper.getMainLooper()))
         onDispose { manager.unregisterAudioDeviceCallback(callback) }
     }
-    if (names.isNotEmpty()) Text("External microphone available · ${names.joinToString()}")
+    if (names.isNotEmpty()) CheckRow("External microphone: ${names.joinToString()}", true)
 }
