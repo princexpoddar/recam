@@ -29,6 +29,7 @@ dependencies {
     implementation(project(":camera"))
     implementation(project(":perception"))
     implementation(project(":data"))
+    implementation(project(":voice"))
     implementation(platform("androidx.compose:compose-bom:2025.04.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.10.1")

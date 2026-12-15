@@ -81,8 +81,21 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
     val perception = remember(owner, view) { com.rehearsecam.perception.FramePerception(context.applicationContext) }
     SideEffect { perception.state = stage; perception.profile = session.profile }
     var observation by remember { mutableStateOf<FrameObs?>(null) }
-    LaunchedEffect(perception) {
-        perception.frames.collect { observation = it; session.observe(it) }
+    val voice = remember(context) { com.rehearsecam.voice.VoiceOutput(context) { controls.camera?.torch(it) } }
+    DisposableEffect(voice) { onDispose { voice.close() } }
+    LaunchedEffect(stage) { if (stage == SessionState.CAPTURE) voice.quiet() }
+    LaunchedEffect(perception, voice) {
+        perception.frames.collect { frame ->
+            observation = frame
+            session.observe(frame)
+            val quietTake = session.state == SessionState.CAPTURE && session.profile == Profile.DANCE
+            val visual = session.profile == Profile.SIGN
+            val decision = session.decision
+            if (!quietTake && !visual) decision?.utterances?.forEach(voice::speak)
+            decision?.findings?.firstOrNull { it.params["onset"] == "true" && it.severity != Priority.INFO }?.let {
+                if (!quietTake) voice.cue(it.severity == Priority.CRITICAL, visual, !visual)
+            }
+        }
     }
     val portrait = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_PORTRAIT

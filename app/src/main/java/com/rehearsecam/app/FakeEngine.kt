@@ -6,11 +6,14 @@ import javax.inject.Inject
 /** Deterministic fixtures for exercising the device flow until Track B integration. */
 class FakeEngine @Inject constructor() : Engine {
     private var lang = Lang.EN
+    private var lastPrompt: SessionState? = null
     private val safe = NormRect(.08f, .08f, .92f, .92f)
     override fun configure(spec: ShotSpec, device: DeviceProfile, lang: Lang) { this.lang = lang }
     override fun onFrame(obs: FrameObs, state: SessionState): FrameDecision {
         val prompt = Finding("READY", Priority.INFO)
-        return FrameDecision(listOf(prompt), listOf(render(prompt)), emptyList(), false,
+        val speech = if (lastPrompt != state) listOf(render(prompt)) else emptyList()
+        lastPrompt = state
+        return FrameDecision(listOf(prompt), speech, emptyList(), false,
             NormRect(.25f, .15f, .75f, .85f), safe)
     }
     override fun calibrate(frames: List<FrameObs>) = BodyCalibration(emptyMap(), 1.7f)
