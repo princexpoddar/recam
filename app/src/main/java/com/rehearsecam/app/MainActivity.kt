@@ -61,7 +61,7 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
                     }
                 }
             } else Text(session.profile.name.lowercase().replaceFirstChar { it.uppercase() })
-            session.decision?.utterances?.firstOrNull()?.let { Text(it.text) }
+            if (session.prompt.isNotBlank()) Text(session.prompt)
             if (stage == REVIEW) session.report?.let { ReviewPanel(session.media,it) }
             if (stage !in listOf(IDLE, REVIEW)) CameraPanel(controls, session)
             if (stage != IDLE) InputPanel(controls) { text ->

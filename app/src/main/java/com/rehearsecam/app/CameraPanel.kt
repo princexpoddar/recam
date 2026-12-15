@@ -37,7 +37,7 @@ internal class CameraControls(private val scope: kotlinx.coroutines.CoroutineSco
                 for (number in 3 downTo 1) { countdown = number; kotlinx.coroutines.delay(1000) }
                 countdown = 0
                 if (camera !== device || session.state != SessionState.ARMED) { busy = false; return@launch }
-                device.start(onStarted = { session.advance(); busy = false }, onFinish = { uri, error ->
+                device.start(onStarted = { session.startTake(device.supervisesVideo); busy = false }, onFinish = { uri, error ->
                 busy = false
 
                 message = error ?: "Take saved"
@@ -164,6 +164,9 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { controls.message = e.message ?: "Camera unavailable" }
     }
+    if (controls.ready && !device.supervisesVideo) {
+        Text("This camera supports rehearsal analysis. Video records without live supervision.")
+    }
     TextButton(onClick = { debug = !debug }) { Text("Camera controls") }
     if (debug && stage != SessionState.CAPTURE) {
         OutlinedButton(enabled = controls.ready && !controls.busy, onClick = {
@@ -202,7 +205,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
     }
 
     if (session.profile == Profile.SIGN) {
-        val prompt = session.decision?.utterances?.firstOrNull()?.text ?: controls.message
+        val prompt = session.prompt.ifBlank { controls.message }
         if (prompt.isNotBlank()) Surface(color = androidx.compose.ui.graphics.Color.Black) {
             Text(prompt, Modifier.padding(8.dp), color = androidx.compose.ui.graphics.Color.White,
                 style = MaterialTheme.typography.headlineSmall)

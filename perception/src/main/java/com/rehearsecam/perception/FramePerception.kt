@@ -13,7 +13,7 @@ import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
 import com.google.mediapipe.tasks.vision.gesturerecognizer.GestureRecognizer
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
 import com.rehearsecam.contracts.*
-import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
@@ -25,11 +25,13 @@ class FramePerception(private val context: Context) : AutoCloseable {
     private var lastAnalysis = -1L
     @Volatile var contrast: Float = 0f
         private set
-    private val updates = MutableSharedFlow<FrameObs>(extraBufferCapacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private val updates = MutableSharedFlow<FrameObs>(extraBufferCapacity = 4)
     val frames = updates.asSharedFlow()
     private val imu = MotionSensors(context)
     private fun <T> model(name: String, load: (BaseOptions) -> T): T {
         fun options(delegate: Delegate) = BaseOptions.builder().setModelAssetPath("$name.task").setDelegate(delegate).build()
+        val graphics = context.getSystemService(android.app.ActivityManager::class.java).deviceConfigurationInfo.reqGlEsVersion
+        if (graphics < 0x30001 || android.os.Build.HARDWARE in setOf("ranchu","goldfish")) return load(options(Delegate.CPU))
         return try { load(options(Delegate.GPU)) } catch (e: RuntimeException) { load(options(Delegate.CPU)) }
     }
     private val poseTask = lazy { model("pose") { base ->
@@ -107,8 +109,9 @@ class FramePerception(private val context: Context) : AutoCloseable {
             }
             val q = quality(image, face?.box, pose?.let(::bounds))
             contrast = q.contrast
-            updates.tryEmit(FrameObs(image.imageInfo.timestamp, zoom, front, pose, world, hands, face,
-                q.luma, q.chroma, q.sharpness, imu.read(), null))
+            val obs = FrameObs(image.imageInfo.timestamp, zoom, front, pose, world, hands, face,
+                q.luma, q.chroma, q.sharpness, imu.read(), null)
+            if (!updates.tryEmit(obs)) runBlocking { updates.emit(obs) }
         } finally {
             mp.close()
             if (upright !== raw) upright.recycle()

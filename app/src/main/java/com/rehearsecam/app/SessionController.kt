@@ -13,6 +13,7 @@ import javax.inject.Inject
 class SessionController @Inject constructor(private val engine: Engine, val archive: ArchiveQueue? = null) : ViewModel() {
     private var id = java.util.UUID.randomUUID().toString()
     private var recordingStart = 0L
+    private var liveSupervision = true
     private val gaps = mutableListOf<Issue>()
     private var gapStart: Long? = null
     private var paused = false
@@ -32,6 +33,8 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
     var state by mutableStateOf(IDLE)
         private set
     var profile by mutableStateOf(Profile.DANCE)
+        private set
+    var prompt by mutableStateOf("")
         private set
     var report by mutableStateOf<TakeReport?>(null)
         private set
@@ -54,8 +57,15 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
     fun observe(frame: FrameObs) {
         val result = engine.onFrame(frame, state)
         decision = result
+        result.utterances.firstOrNull()?.let { prompt = it.text }
         archive?.submit { frame(frame, result) }
         if (state == REHEARSAL || state == CAPTURE) frames.add(frame)
+    }
+
+    fun startTake(supervised: Boolean) {
+        if (state != ARMED) return
+        liveSupervision = supervised
+        advance()
     }
 
     fun advance() {
@@ -82,6 +92,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
             CAPTURE -> {
                 closeGap()
                 val reviewed = engine.review(frames)
+                if (!liveSupervision) gaps.add(Issue(0,takeTime(),"UNSUPERVISED_CAMERA",null,Priority.INFO))
                 report = if (gaps.isEmpty()) reviewed else reviewed.copy(issues = (reviewed.issues+gaps).sortedBy { it.startMs },
                     presetPassed = null, recommendation = "Review the unsupervised interval before using this take.")
                 REVIEW
@@ -111,5 +122,6 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         frames.clear()
         report = null
         decision = null
+        prompt = ""
     }
 }

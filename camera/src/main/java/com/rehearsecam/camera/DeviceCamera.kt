@@ -67,7 +67,7 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
         try { bind() } catch (e: Exception) { selector = previous; bind(); throw e }
     }
 
-    private fun bind(photoOnly: Boolean = false) {
+    private fun bind(photoOnly: Boolean = false, videoOnly: Boolean = false) {
         check(!closed && recording == null)
         val start = android.os.SystemClock.elapsedRealtime()
         val activeSelector = if (photoOnly && photoMode != CaptureMode.NONE)
@@ -94,8 +94,12 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
         val recorder = Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.HD,
             FallbackStrategy.lowerQualityOrHigherThan(Quality.HD))).build()
         video = VideoCapture.Builder(recorder).apply { fps?.let { setTargetFrameRate(Range(it, it)) } }.build()
-        val groups = if (photoOnly) listOf(arrayOf<UseCase>(preview, still))
-            else listOf(arrayOf<UseCase>(preview, analysis, still, video), arrayOf<UseCase>(preview, analysis, video))
+        val groups = when {
+            photoOnly -> listOf(arrayOf<UseCase>(preview, still))
+            videoOnly -> listOf(arrayOf<UseCase>(preview, video), arrayOf<UseCase>(video))
+            else -> listOf(arrayOf<UseCase>(preview, analysis, still, video), arrayOf<UseCase>(preview, analysis, video),
+                arrayOf<UseCase>(preview, analysis))
+        }
         var failure: IllegalArgumentException? = null
         for (group in groups) {
             try {
@@ -187,8 +191,11 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
         return saved
     }
 
+    val supervisesVideo get() = ::video.isInitialized && video in bound && bound.any { it is ImageAnalysis }
+
     fun start(onStarted: () -> Unit, onFinish: (Uri?, String?) -> Unit) {
-        check(recording == null && video in bound)
+        check(recording == null)
+        if (video !in bound) bind(videoOnly = true)
         val output = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
             .setContentValues(values("Movies", "mp4", "video/mp4")).build()
         val pending = video.output.prepareRecording(context, output)

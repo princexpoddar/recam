@@ -5,6 +5,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SessionControllerTest {
+    @Test fun limitedCameraKeepsAnUnsupervisedTakeReviewable() {
+        val session = SessionController(FakeEngine())
+        repeat(5) { session.advance() }
+        assertEquals(ARMED, session.state)
+        session.startTake(false)
+        session.advance()
+        val report = requireNotNull(session.report)
+        assertEquals("UNSUPERVISED_CAMERA", report.issues.single().code)
+        assertNull(report.presetPassed)
+    }
+
     @Test fun fullSessionAndSecondTake() {
         val session = SessionController(FakeEngine())
         for (expected in listOf(PREFLIGHT, SETUP, REHEARSAL, REHEARSAL, ARMED, CAPTURE, REVIEW, ARMED, CAPTURE, REVIEW)) {

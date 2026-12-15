@@ -22,4 +22,4 @@ Build with JDK 17 or later and Android SDK 35. The first build resolves the pinn
 
 ## Contract-change requests
 
-_None yet._
+R2 (stabilisation) can be added jointly at integration. The device currently leaves stabilisation at the CameraX default. Both tracks can continue using the frozen command types.
