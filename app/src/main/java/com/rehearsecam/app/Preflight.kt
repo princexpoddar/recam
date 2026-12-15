@@ -33,12 +33,12 @@ internal class PreflightWindow {
     private val samples = ArrayDeque<FrameObs>()
     var status by mutableStateOf("Waiting for camera measurements")
         private set
-    fun update(frame: FrameObs, contrast: Float) {
+    fun update(frame: FrameObs, contrast: Float, levelMode: com.rehearsecam.contracts.LevelMode) {
         samples.addLast(frame)
         while (samples.isNotEmpty() && frame.tNanos-samples.first().tNanos > 1_200_000_000) samples.removeFirst()
         if (samples.size < 3 || frame.tNanos-samples.first().tNanos < 800_000_000) return
         val stable = samples.none { it.imu.shock || it.imu.gyroMag > .09f }
-        val level = abs(frame.imu.rollDeg) < 2
+        val level = abs(frame.imu.rollDeg) <= levelMode.toleranceDegrees
         val smudge = frame.luma.global in .3f.. .8f && contrast < .08f && frame.sharpness < 20
         status = listOf(if (stable) "Phone steady" else "Steady the phone",
             if (level) "Phone level" else "Level the phone",

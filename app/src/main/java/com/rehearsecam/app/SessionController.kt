@@ -16,10 +16,38 @@ import javax.inject.Inject
 class SessionController @Inject constructor(private val engine: Engine, val archive: ArchiveQueue? = null) : ViewModel() {
     private var id = java.util.UUID.randomUUID().toString()
     private var recordingStart = 0L
+    private var captureStartedNs = 0L
+    private var firstCaptureSensorNs: Long? = null
+    private var firstCaptureOffsetNs = 0L
+    private var openedAtNs = System.nanoTime()
+    var setupMs = 0L
+        private set
     var recordedMs by mutableLongStateOf(0)
         private set
-    fun videoProgress(ms: Long, bytes: Long) {
-        if (state == CAPTURE && bytes > 0) recordedMs = ms
+    var voicedMs by mutableLongStateOf(0)
+        private set
+    var audioWarning by mutableStateOf("")
+        private set
+    private var silentMs = 0L
+    private var loudMs = 0L
+    fun videoProgress(ms: Long, bytes: Long, amplitude: Double? = null) {
+        if (state != CAPTURE || bytes == 0L) return
+        val interval = (ms-recordedMs).coerceIn(0,500)
+        recordedMs = ms
+        if (amplitude == null) {
+            audioWarning = ""
+            silentMs = 0
+            loudMs = 0
+            return
+        }
+        if (amplitude > .012) voicedMs += interval
+        silentMs = if (amplitude < .0032) silentMs + interval else 0
+        loudMs = if (amplitude >= .99) loudMs + interval else 0
+        audioWarning = when {
+            loudMs >= 300 -> "Microphone level is too high"
+            silentMs >= 3000 && profile in listOf(Profile.TALK,Profile.COOKING) -> "Microphone is quiet. Move closer to the speaker."
+            else -> ""
+        }
     }
     fun failedRecording(message: String) {
         if (state != CAPTURE) return
@@ -77,19 +105,54 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         regionToMark = null
     }
     fun cancelRegion() { regionToMark = null }
+    private var lastFrameArrivalNs = 0L
+    private var decisionPromptCode: String? = null
     var latest: FrameObs? = null
         private set
-    fun crops(aspect: Aspect, width: Int, height: Int) = engine.solveReframe(reviewedFrames, aspect, width, height)
-    private fun defaultSpec(p: Profile) = ShotSpec(p, emptyList(), emptyMap(), p == Profile.DANCE, silentDuringTake = p == Profile.DANCE)
+    var bestPhotos by mutableStateOf(emptyList<Pair<android.net.Uri, RankedPhoto>>())
+        private set
+    suspend fun capturePhotos(camera: com.rehearsecam.camera.DeviceCamera, count: Int): Int {
+        val sessionId = id
+        val zoom = camera.zoom
+        val front = latest?.frontCamera == true
+        val photos = camera.burst(count) { uri, mode, ratio -> archive?.submit { photo(uri,mode,ratio) } }
+        if (photos.size > 1) {
+            val observations = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                com.rehearsecam.perception.measurePhotos(camera.applicationContext,photos,zoom,front)
+            }
+            if (id == sessionId) {
+                bestPhotos = engine.rankBurst(observations).map { photos[it.index] to it }
+                val ranked = bestPhotos
+                archive?.submit { ranked.forEach { (uri, rank) -> rankPhoto(uri, rank) } }
+            }
+        }
+        return photos.size
+    }
+
+    fun crops(aspect: Aspect, width: Int, height: Int): List<CropKey> {
+        val keys = engine.solveReframe(reviewedFrames,aspect,width,height)
+        val first = keys.firstOrNull() ?: return keys
+        return if (firstCaptureOffsetNs > 0) listOf(first.copy(tNanos = first.tNanos-firstCaptureOffsetNs)) + keys else keys
+    }
+    private fun defaultSpec(p: Profile) = ShotSpec(p, emptyList(), emptyMap(), p == Profile.DANCE,
+        silentDuringTake = p == Profile.DANCE, levelMode = LevelMode.RELAXED)
     fun changeSpec(value: ShotSpec) {
         if (state !in listOf(IDLE, PREFLIGHT, SETUP)) return
-        spec = value
+        spec = value.copy(levelMode = spec.levelMode)
         profile = value.profile
+        device?.let { configure(it, true) }
+    }
+
+    fun setLevelMode(mode: LevelMode) {
+        if (mode == spec.levelMode || state !in listOf(IDLE, PREFLIGHT, SETUP)) return
+        spec = spec.copy(levelMode = mode)
+        prompt = ""
         device?.let { configure(it, true) }
     }
 
     fun select(profile: Profile) { if (state == IDLE) changeSpec(defaultSpec(profile)) }
     fun parse(text: String) = engine.parseCommand(text)
+    fun rankTakes(takes: List<TakeReport>) = engine.rankTakes(takes)
 
     fun configure(device: DeviceProfile, force: Boolean = false) {
         if (!force && this.device == device) return
@@ -102,11 +165,20 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
 
     fun observe(frame: FrameObs) {
         if (device == null) return
+        lastFrameArrivalNs = System.nanoTime()
         latest = frame
         val result = engine.onFrame(frame, state)
         decision = result
-        result.utterances.firstOrNull()?.let { prompt = it.text }
-        archive?.submit { frame(frame, result) }
+        if (decisionPromptCode == "TILT" && result.findings.none { it.code == "TILT" }) prompt = ""
+        result.utterances.firstOrNull()?.let { prompt = it.text; decisionPromptCode = it.findingCode }
+        val captureNs = if (state == CAPTURE) {
+            if (firstCaptureSensorNs == null) {
+                firstCaptureSensorNs = frame.tNanos
+                firstCaptureOffsetNs = (System.nanoTime()-captureStartedNs).coerceAtLeast(0)
+            }
+            firstCaptureOffsetNs + frame.tNanos - requireNotNull(firstCaptureSensorNs)
+        } else null
+        archive?.submit { frame(frame, result, captureNs) }
         if (state == REHEARSAL || state == CAPTURE) frames.add(frame)
     }
 
@@ -123,6 +195,10 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
             SETUP -> { plan = null; regionToMark = null; REHEARSAL }
             REHEARSAL -> {
                 val previous = plan
+                if (previous != null && (System.nanoTime()-lastFrameArrivalNs > 750_000_000L || !hasVerificationWindow(frames))) {
+                    prompt = "Repeat your widest movement in view for three continuous seconds."
+                    return
+                }
                 val result = if (previous != null) engine.verify(frames) else null
                 val next = result?.retryPlan ?: previous ?: engine.planFraming(frames, engine.calibrate(frames))
                 val verified = result?.ok == true
@@ -134,7 +210,15 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
             ARMED -> {
                 prompt = ""
                 recordedMs = 0
-                recordingStart = System.nanoTime() / 1_000_000
+                silentMs = 0
+                loudMs = 0
+                voicedMs = 0
+                audioWarning = ""
+                firstCaptureSensorNs = null
+                firstCaptureOffsetNs = 0
+                captureStartedNs = System.nanoTime()
+                setupMs = (captureStartedNs-openedAtNs)/1_000_000
+                recordingStart = captureStartedNs / 1_000_000
                 gaps.clear(); gapStart = if (paused) 0L else null
                 archive?.submit { beginTake() }
                 CAPTURE
@@ -143,7 +227,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
                 prompt = ""
                 closeGap()
                 reviewedFrames = frames.toList()
-                val reviewed = engine.review(reviewedFrames)
+                val reviewed = engine.review(reviewedFrames).onVideoClock(firstCaptureOffsetNs)
                 if (!liveSupervision) gaps.add(Issue(0,takeTime(),"UNSUPERVISED_CAMERA",null,Priority.INFO))
                 report = if (gaps.isEmpty()) reviewed else reviewed.copy(
                     scores = if (frames.isEmpty()) emptyMap() else reviewed.scores,
@@ -151,7 +235,13 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
                     presetPassed = null, recommendation = "Review the unsupervised interval before using this take.")
                 REVIEW
             }
-            REVIEW -> ARMED
+            REVIEW -> {
+                plan = null
+                prompt = ""
+                audioSummary = ""
+                device?.let { configure(it, true) }
+                SETUP
+            }
         }
         frames.clear()
     }
@@ -159,7 +249,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
     var audioSummary by mutableStateOf("")
         private set
 
-    fun recorded(uri: android.net.Uri, sound: suspend () -> java.util.NavigableMap<Long, AudioObs>) {
+    fun recorded(uri: android.net.Uri, context: android.content.Context) {
         if (state != CAPTURE) return
         media = uri
         advance()
@@ -168,31 +258,57 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         archive?.submit { endTake(uri, result, duration) }
         val sessionId = id
         val captured = reviewedFrames
+        val offset = firstCaptureOffsetNs
+        val shot = spec
+        val configuredDevice = requireNotNull(device)
+        val lang = language
+        val recordedGaps = gaps.toList()
         audioSummary = "Checking recorded audio…"
         viewModelScope.launch {
             try {
-                val windows = sound()
-                if (media != uri || state != REVIEW || id != sessionId) return@launch
-                audioSummary = if (windows.isEmpty()) "No audio track" else {
+                val info = com.rehearsecam.export.videoInfo(context,uri)
+                val windows = com.rehearsecam.perception.recordedSound(context,uri)
+                val summary = if (windows.isEmpty()) "No audio track" else {
                     val loudest = windows.values.maxOf { it.rmsDb }
                     val clipped = windows.values.maxOf { it.clippedFraction }
                     "Recorded audio · peak window ${loudest.toInt()} dBFS · worst clipping ${"%.1f".format(clipped*100)}%"
                 }
-                if (windows.isEmpty() || captured.isEmpty()) return@launch
+                fun currentReview() = media == uri && state == REVIEW && id == sessionId
+                if (currentReview()) audioSummary = summary
+                if (captured.isEmpty()) return@launch
                 val origin = captured.first().tNanos
                 val enriched = captured.map { f ->
-                    val ms = (f.tNanos-origin)/1_000_000
-                    f.copy(audio = windows.floorEntry(ms)?.value ?: windows.firstEntry()?.value)
+                    val ms = (offset + f.tNanos-origin)/1_000_000
+                    f.copy(audio = windows.floorEntry(ms)?.value, recordedLandscape = info.width > info.height)
                 }
-                reviewedFrames = enriched
-                val updated = engine.review(enriched)
-                val revised = if (gaps.isEmpty()) updated else updated.copy(issues = (updated.issues+gaps).sortedBy { it.startMs },
+                val updated = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    val replay = com.rehearsecam.engine.DefaultEngine()
+                    replay.configure(shot,configuredDevice,lang)
+                    replay.review(enriched).onVideoClock(offset)
+                }
+                val revised = if (recordedGaps.isEmpty()) updated else updated.copy(issues = (updated.issues+recordedGaps).sortedBy { it.startMs },
                     recommendation=result.recommendation,outMs=result.outMs,presetPassed=null)
-                report = revised
-                archive?.submit { reviseAudio(sessionId,uri,enriched,revised) }
+                val introWindows = windows.headMap(30_000L,false).values
+                val finalReport = if (shot.profile == Profile.TALK && introWindows.isNotEmpty()) {
+                    val speech = introWindows.any { window -> window.labels.any { (label,score) ->
+                        label.contains("speech",ignoreCase=true) && score >= .5f
+                    } }
+                    revised.copy(scores = revised.scores + ("speech_in_first_30_seconds" to if (speech) 1f else 0f))
+                } else revised
+                if (currentReview()) {
+                    reviewedFrames = enriched
+                    report = finalReport
+                }
+                archive?.submit { reviseAudio(sessionId,uri,enriched,finalReport,offset) }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { if (media == uri) audioSummary = "Recorded audio analysis unavailable" }
         }
+    }
+
+    private fun TakeReport.onVideoClock(offsetNs: Long): TakeReport {
+        val ms = offsetNs / 1_000_000
+        if (ms == 0L) return this
+        return copy(inMs=inMs+ms,outMs=outMs+ms,issues=issues.map { it.copy(startMs=it.startMs+ms,endMs=it.endMs+ms) })
     }
 
     override fun onCleared() { archive?.close() }
@@ -200,11 +316,13 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
     fun finish() {
         archive?.submit { finish() }
         id = java.util.UUID.randomUUID().toString()
+        openedAtNs = System.nanoTime()
         reviewedFrames = emptyList()
         latest = null
         regionToMark = null
         device = null
         media = null
+        bestPhotos = emptyList()
         plan = null
         state = IDLE
         frames.clear()

@@ -20,10 +20,11 @@ internal fun thermalPolicy(context: Context, showProfiler: Boolean): ThermalPoli
         pm.addThermalStatusListener(context.mainExecutor,listener)
         onDispose { pm.removeThermalStatusListener(listener) }
     }
-    LaunchedEffect(showProfiler) {
-        if (showProfiler) while (true) {
+    LaunchedEffect(pm) {
+        while (true) {
             if (Build.VERSION.SDK_INT >= 30) headroom = pm.getThermalHeadroom(0).takeIf { it.isFinite() }
             battery = systemChecks(context).battery
+            android.util.Log.i("RehearseCamMetrics","thermal=$level battery=$battery headroom=$headroom")
             delay(10_000)
         }
     }

@@ -37,9 +37,9 @@ internal class CropMotion(private val keys: List<CropKey>, private val trimMs: L
     }
 }
 
-suspend fun exportTake(context: Context, source: Uri, report: TakeReport, aspect: Aspect,
-    solve: (Aspect, Int, Int) -> List<CropKey>): Uri {
-    val (width,height,duration) = withContext(Dispatchers.IO) {
+data class VideoInfo(val width: Int, val height: Int, val durationMs: Long)
+
+suspend fun videoInfo(context: Context, source: Uri): VideoInfo = withContext(Dispatchers.IO) {
         val reader = MediaMetadataRetriever()
         try {
             reader.setDataSource(context, source)
@@ -47,12 +47,15 @@ suspend fun exportTake(context: Context, source: Uri, report: TakeReport, aspect
             val w = field(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
             val h = field(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
             val rotated = (reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toInt() ?: 0) % 180 != 0
-            Triple(if (rotated) h else w, if (rotated) w else h, field(MediaMetadataRetriever.METADATA_KEY_DURATION).toLong())
+            VideoInfo(if (rotated) h else w, if (rotated) w else h, field(MediaMetadataRetriever.METADATA_KEY_DURATION).toLong())
         } finally { reader.release() }
     }
+suspend fun exportTake(context: Context, source: Uri, report: TakeReport, aspect: Aspect,
+    solve: (Aspect, Int, Int) -> List<CropKey>): Uri {
+    val (width,height,duration) = videoInfo(context, source)
     val landscape = aspect == Aspect.LANDSCAPE_16_9
-    val outputWidth = if (landscape) 1280 else 720
-    val outputHeight = if (landscape) 720 else 1280
+    val outputWidth = if (landscape) 1920 else 1080
+    val outputHeight = if (landscape) 1080 else 1920
     val ratio = outputWidth.toFloat()/outputHeight/(width.toFloat()/height)
     val keys = withContext(Dispatchers.Default) { solve(aspect,width,height) }.ifEmpty {
         listOf(CropKey(0,.5f,.5f,minOf(1f,ratio),minOf(1f,1f/ratio),0f))

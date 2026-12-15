@@ -15,7 +15,7 @@ class Framing(
     lang: Lang = Lang.EN,
     /** Needed for exposure control; without it no exposure commands are produced. */
     device: DeviceProfile? = null,
-    thresholds: RuleThresholds = RuleThresholds(),
+    thresholds: RuleThresholds = RuleThresholds(tiltDeg = shot.levelMode.toleranceDegrees),
 ) {
     val profile: ProfileSpec = Profiles.forShot(shot)
     private val modeler = FrameModeler(profile, keepClear = shot.keepClear)

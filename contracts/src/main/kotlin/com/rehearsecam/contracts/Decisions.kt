@@ -12,6 +12,7 @@ sealed interface CameraCommand {
     @Serializable data class SetMode(val mode: CaptureMode) : CameraCommand
     @Serializable data class LowLightBoost(val on: Boolean) : CameraCommand
     @Serializable data class SetFps(val fps: Int) : CameraCommand
+    @Serializable data class SetStabilisation(val on: Boolean) : CameraCommand
 }
 
 @Serializable

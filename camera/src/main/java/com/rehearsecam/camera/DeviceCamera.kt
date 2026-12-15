@@ -38,7 +38,11 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
     private var bound = emptyArray<UseCase>()
     private var combined = false
     private var fps: Int? = null
+    private var stabilisation = false
+    private var boundStabilisation = false
     private var closed = false
+    private var streamRetries = 0
+    private var detachStateObserver: (() -> Unit)? = null
     private var extensions: androidx.camera.extensions.ExtensionsManager? = null
     private var photoMode = CaptureMode.NONE
     var bindMs = 0L
@@ -75,7 +79,9 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
         val previous = selector
         val next = if (previous == CameraSelector.DEFAULT_BACK_CAMERA) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
         require(provider.hasCamera(next)) { "Other lens unavailable" }
+        streamRetries = 0
         selector = next
+        stabilisation = false
         fps = null
         photoMode = CaptureMode.NONE
         try { bind() } catch (e: Exception) { selector = previous; bind(); throw e }
@@ -87,6 +93,8 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
         val activeSelector = if (photoOnly && photoMode != CaptureMode.NONE)
             requireNotNull(extensions).getExtensionEnabledCameraSelector(selector, extensionIds.getValue(photoMode))
             else selector
+        detachStateObserver?.invoke()
+        detachStateObserver = null
         if (bound.isNotEmpty()) provider.unbind(*bound)
         val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
         val analysis = ImageAnalysis.Builder().setTargetResolution(Size(640, 480))
@@ -105,12 +113,18 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
             } finally { image.close() }
         }
         still = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
-        val recorder = Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.HD,
+        val recorder = Recorder.Builder().setQualitySelector(QualitySelector.fromOrderedList(
+            if (streamRetries == 0) listOf(Quality.UHD, Quality.FHD, Quality.HD, Quality.SD) else listOf(Quality.HD,Quality.SD),
             FallbackStrategy.lowerQualityOrHigherThan(Quality.HD))).build()
-        video = VideoCapture.Builder(recorder).apply { fps?.let { setTargetFrameRate(Range(it, it)) } }.build()
+        video = VideoCapture.Builder(recorder).apply {
+            fps?.let { setTargetFrameRate(Range(it, it)) }
+            setVideoStabilizationEnabled(stabilisation)
+        }.build()
+        boundStabilisation = stabilisation
         val groups = when {
             photoOnly -> listOf(arrayOf<UseCase>(preview, still))
             videoOnly -> listOf(arrayOf<UseCase>(preview, video), arrayOf<UseCase>(video))
+            streamRetries >= 2 -> listOf(arrayOf<UseCase>(preview,analysis))
             else -> listOf(arrayOf<UseCase>(preview, analysis, still, video), arrayOf<UseCase>(preview, analysis, video),
                 arrayOf<UseCase>(preview, analysis))
         }
@@ -129,6 +143,7 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
                     extensions, analysis.resolutionInfo?.resolution?.width ?: 640)
                 bound = group
                 combined = still in group && video in group
+                if (!photoOnly && !videoOnly) watchStream(group)
                 return
             } catch (e: IllegalArgumentException) {
                 provider.unbind(*group)
@@ -136,6 +151,31 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
             }
         }
         throw requireNotNull(failure)
+    }
+
+    /** Camera2 can report a late preview surface or a rejected stream configuration after binding succeeds. */
+    private fun watchStream(group: Array<UseCase>) {
+        val states = camera.cameraInfo.cameraState
+        val observer = androidx.lifecycle.Observer<CameraState> { state ->
+            if (state.error?.code == CameraState.ERROR_STREAM_CONFIG) {
+                view.postDelayed({
+                    if (!closed && recording == null && bound === group &&
+                        states.value?.error?.code == CameraState.ERROR_STREAM_CONFIG) {
+                        if (streamRetries >= 2) analysisError("Camera preview unavailable. Switch cameras or reopen setup.")
+                        else {
+                            streamRetries++
+                            fps = null
+                            stabilisation = false
+                            try { bind() } catch (error: RuntimeException) {
+                                analysisError(error.message ?: "Camera recovery failed")
+                            }
+                        }
+                    }
+                },500)
+            }
+        }
+        detachStateObserver = { states.removeObserver(observer) }
+        states.observe(owner,observer)
     }
 
     suspend fun execute(command: CameraCommand): Unit = withContext(cameraDispatcher) {
@@ -162,6 +202,9 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
             is CameraCommand.LowLightBoost -> {
                 require(camera.cameraInfo.isLowLightBoostSupported) { "Low-light boost unavailable" }
                 camera.cameraControl.enableLowLightBoostAsync(command.on).await()
+            }
+            is CameraCommand.SetStabilisation -> {
+                stabilisation = command.on && Recorder.getVideoCapabilities(camera.cameraInfo).isStabilizationSupported
             }
             is CameraCommand.SetFps -> {
                 if (fps == command.fps) return@withContext
@@ -209,8 +252,14 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
     val supportsBoost get() = ::camera.isInitialized && camera.cameraInfo.isLowLightBoostSupported
     val supervisesVideo get() = ::video.isInitialized && video in bound && bound.any { it is ImageAnalysis }
 
-    fun start(onStarted: () -> Unit, onProgress: (Long,Long) -> Unit, onFinish: (Uri?, String?) -> Unit) {
+    fun start(onStarted: () -> Unit, onProgress: (Long,Long,Double?) -> Unit, onFinish: (Uri?, String?) -> Unit) {
         check(recording == null)
+        if (boundStabilisation != stabilisation) {
+            try { bind() } catch (e: IllegalArgumentException) {
+                stabilisation = false
+                bind()
+            }
+        }
         if (video !in bound) bind(videoOnly = true)
         val output = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
             .setContentValues(values("Movies", "mp4", "video/mp4")).build()
@@ -222,7 +271,9 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
             when (event) {
                 is VideoRecordEvent.Start -> if (!closed) onStarted()
                 is VideoRecordEvent.Status -> if (!closed) onProgress(event.recordingStats.recordedDurationNanos/1_000_000,
-                    event.recordingStats.numBytesRecorded)
+                    event.recordingStats.numBytesRecorded, event.recordingStats.audioStats.let { audio ->
+                        audio.audioAmplitude.takeIf { audio.audioState == AudioStats.AUDIO_STATE_ACTIVE && it in 0.0..1.0 }
+                    })
                 is VideoRecordEvent.Finalize -> {
                     recording = null
                     if (event.hasError()) onFinish(null, "Recording failed (${event.error})")
@@ -246,6 +297,8 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
     override fun close() {
         if (closed) return
         closed = true
+        detachStateObserver?.invoke()
+        detachStateObserver = null
         recording?.close()
         if (bound.isNotEmpty()) provider.unbind(*bound)
         worker.execute(closeAnalyzer)

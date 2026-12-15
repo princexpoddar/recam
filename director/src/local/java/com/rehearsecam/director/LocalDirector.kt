@@ -34,10 +34,24 @@ class LocalDirector(context: Context) : AutoCloseable {
     })
     val status: kotlinx.coroutines.flow.StateFlow<String> get() = condition
     val available get() = model.isFile && nativeSupported
+    @Volatile private var hot = false
+    private var lastThermal: Boolean? = null
+    fun thermal(severe: Boolean) {
+        if (lastThermal == severe) return
+        lastThermal = severe
+        hot = severe
+        if (!available) return
+        if (severe) {
+            condition.value = "Local director paused while the phone cools"
+            conversation?.cancelProcess()
+            worker.execute { engine?.close(); engine = null }
+        } else prepare()
+    }
     fun prepare() {
         if (!available) return
         worker.execute {
             try {
+                if (hot || engine != null) return@execute
                 val e = Engine(EngineConfig(modelPath=model.absolutePath, backend=Backend.CPU(),
                     visionBackend=Backend.CPU(),maxNumTokens=4096,cacheDir=cache))
                 try { e.initialize(); engine=e; condition.value="Local director ready" } catch (t: Throwable) { e.close(); throw t }
@@ -47,7 +61,7 @@ class LocalDirector(context: Context) : AutoCloseable {
     }
     suspend fun turn(prompt: String, jpeg: ByteArray? = null): String? {
         val now = SystemClock.elapsedRealtime()
-        if (condition.value != "Local director ready" || now-lastTurn < 3000 || !busy.compareAndSet(false,true)) return null
+        if (hot || condition.value != "Local director ready" || now-lastTurn < 3000 || !busy.compareAndSet(false,true)) return null
         lastTurn = now
         return withTimeoutOrNull(8000) {
             suspendCancellableCoroutine { result ->
@@ -66,7 +80,11 @@ class LocalDirector(context: Context) : AutoCloseable {
                         }
                         if (result.isActive) result.resume(reply)
                     } catch (e: Exception) { if (result.isActive) result.resume(null) }
-                    finally { conversation=null; busy.set(false) }
+                    finally {
+                        android.util.Log.i("RehearseCamMetrics","director_turn_ms=${SystemClock.elapsedRealtime()-now}")
+                        conversation=null
+                        busy.set(false)
+                    }
                 }
             }
         }

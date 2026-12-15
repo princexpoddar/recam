@@ -87,8 +87,7 @@ class ModePolicy(
 
     /**
      * Video stabilisation wanted (Table 6 row 5: off while the phone is static, to avoid its crop).
-     * The contract has no command for it yet (contract-change request R2 in notes/B.md), so Track A reads it from here
-     * only once it is added; until then it is informational.
+     * The camera applies the last requested value when it binds for recording.
      */
     var stabilisation = true
         private set
@@ -118,7 +117,7 @@ class ModePolicy(
         if (bokeh.update(bokehEligible && h != null && h > th.bokehHeight, t)) bigSubject = true
         if (bokehOff.update(h == null || h < th.bokehHeight - 0.05f, t)) bigSubject = false
 
-        stabilisation = !static.update(obs.imu.gyroMag < th.staticGyro && !obs.imu.shock, t)
+        val wantStabilisation = !static.update(obs.imu.gyroMag < th.staticGyro && !obs.imu.shock, t)
 
         val camera = ArrayList<CameraCommand>(3)
         val findings = ArrayList<Finding>(1)
@@ -143,6 +142,10 @@ class ModePolicy(
             }
             if (canChange && (lowLight != lowLightBoost || !started)) { lowLightBoost = lowLight; camera += CameraCommand.LowLightBoost(lowLight) }
             if (canChange && wantFps != fps) { fps = wantFps; camera += CameraCommand.SetFps(wantFps) }
+            if (canChange && (!started || stabilisation != wantStabilisation)) {
+                stabilisation = wantStabilisation
+                camera += CameraCommand.SetStabilisation(stabilisation)
+            }
             if (highContrast) {
                 if (CaptureMode.HDR in device.modes) {
                     if (canChange && mode != CaptureMode.HDR) { mode = CaptureMode.HDR; camera += CameraCommand.SetMode(CaptureMode.HDR) }

@@ -81,7 +81,8 @@ class Reviewer(
         if (audioFrames > 0) scores[Checks.AUDIO] = (counts[Checks.AUDIO] ?: 0) / audioFrames.toFloat()
 
         val issues = mergeIssues(events, frameNs)
-        val failures = preset?.let { presetFailures(it, scores, durationMs) } ?: emptyList()
+        val orientation = recording.firstOrNull()?.recordedLandscape ?: shot.landscape
+        val failures = preset?.let { presetFailures(it, scores, durationMs, orientation) } ?: emptyList()
         val presetPassed = preset?.let { failures.isEmpty() }
         val graded = issues.map { if (it.severity != Priority.CRITICAL && failures.isNotEmpty() && it.code in FAILING_CODES) it.copy(severity = Priority.CRITICAL) else it }
 
@@ -91,10 +92,10 @@ class Reviewer(
     }
 
     /** Checks that fail the preset, as human-readable keys. */
-    fun presetFailures(p: Preset, scores: Map<String, Float>, durationMs: Long): List<String> {
+    fun presetFailures(p: Preset, scores: Map<String, Float>, durationMs: Long, landscape: Boolean = shot.landscape): List<String> {
         val out = ArrayList<String>()
         for ((check, min) in p.minFractions) if ((scores[check] ?: 0f) < min) out += check
-        if (p.landscape != null && p.landscape != shot.landscape) out += "orientation"
+        if (p.landscape != null && p.landscape != landscape) out += "orientation"
         if (p.maxDurationS != null && durationMs > p.maxDurationS * 1000L) out += "duration"
         if (p.minAudioOk != null && scores[Checks.AUDIO]?.let { it < p.minAudioOk } == true) out += Checks.AUDIO
         return out

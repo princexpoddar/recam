@@ -59,15 +59,19 @@ class DeviceCaptureTest {
             val controller = ui.runOnUiThread { androidx.lifecycle.ViewModelProvider(ui.activity)[SessionController::class.java] }
             ui.waitUntil(90_000) { ui.runOnUiThread { controller.latest != null } }
             // The emulator has an empty virtual room. Supply a centred pose for verification only.
-            fun centredPose() = ui.runOnUiThread {
-                val frame = requireNotNull(controller.latest)
-                val pose = List(33) { i -> com.rehearsecam.contracts.Lm(.45f + (i % 2)*.1f,.32f+i*.011f) }
-                controller.observe(frame.copy(tNanos = frame.tNanos + 1, pose = pose))
+            fun pressWithPose(label: String) {
+                val button = ui.onNode(hasText(label) and hasClickAction() and isEnabled()).performScrollTo()
+                // The empty virtual room keeps producing frames. Inject the fixture and press the real button
+                // in one UI callback so a blank camera frame cannot slip between them.
+                button.performSemanticsAction(SemanticsActions.OnClick) { click ->
+                    val frame = requireNotNull(controller.latest)
+                    val pose = List(33) { i -> com.rehearsecam.contracts.Lm(.45f + (i % 2)*.1f,.32f+i*.011f) }
+                    for (i in 0..30) controller.observe(frame.copy(tNanos = frame.tNanos - (30-i)*100_000_000L, pose = pose))
+                    click()
+                }
             }
-            centredPose()
-            action("Plan framing")
-            centredPose()
-            action("Verify new rehearsal")
+            pressWithPose("Plan framing")
+            pressWithPose("Verify new rehearsal")
             demoShot("04-armed")
             action("Start take")
             ui.waitUntil(60_000) { ui.onAllNodesWithText("Stop take").fetchSemanticsNodes().isNotEmpty() }
@@ -107,15 +111,22 @@ class DeviceCaptureTest {
                         metadata.setDataSource(context,exported)
                         val frame = requireNotNull(metadata.getFrameAtTime(500_000))
                         assertEquals(portrait,frame.height > frame.width)
+                        assertEquals(1080,minOf(frame.height,frame.width))
+                        assertEquals(1920,maxOf(frame.height,frame.width))
                         assertTrue(metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() in 800..1400)
                     } finally { metadata.release() }
                 } finally { context.contentResolver.delete(exported,null,null) }
             }
             action("Another take")
+            ui.onNodeWithText("Rehearse").assertExists()
             action("End session")
             val session = archive.sessions().single { it.id !in existing }
             val log = File(logDirectory,"${session.id}.jsonl")
             val frames = ContractJson.decodeLines(log.readText())
+            val take = archive.takes(session.id).single()
+            assertTrue(archive.hasTakeLog(take.id))
+            val captureFrames = ContractJson.decodeLines(File(logDirectory,"${take.id}.jsonl").readText())
+            assertTrue(captureFrames.all { it.tNanos in 0..(take.durationMs+100)*1_000_000 })
             assertTrue(frames.size > 1)
             assertEquals(frames,ContractJson.decodeLines(ContractJson.encodeLines(frames)))
             archive.delete(session.id)
@@ -136,6 +147,8 @@ class DeviceCaptureTest {
             arrayOf("Pictures/RehearseCam/"),null)?.use { it.count } ?: 0
         val before = count()
         try {
+            action("Strict · ±2°")
+            action("Relaxed · ±8°")
             action("Travel")
             action("Prepare shot")
             action("Continue to setup")
@@ -156,6 +169,7 @@ class DeviceCaptureTest {
             action("2×")
             action("Six photos")
             ui.waitUntil(90_000) { ui.onAllNodesWithText("Saved 6 photos").fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(3, ui.runOnUiThread { controller.bestPhotos.size })
             assertEquals(before+6,count())
             action("End session")
             archive.delete(archive.sessions().single { it.id !in existing }.id)

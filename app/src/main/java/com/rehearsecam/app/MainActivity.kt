@@ -42,12 +42,27 @@ class MainActivity : ComponentActivity() {
 internal fun SessionScreen(session: SessionController = viewModel()) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val director = remember(context) { com.rehearsecam.director.LocalDirector(context.applicationContext) }
-    DisposableEffect(director) { director.prepare(); onDispose { director.close() } }
+    val power = remember(context) { context.getSystemService(android.os.PowerManager::class.java) }
+    DisposableEffect(director) {
+        val listener = android.os.PowerManager.OnThermalStatusChangedListener {
+            director.thermal(it >= android.os.PowerManager.THERMAL_STATUS_SEVERE)
+        }
+        power.addThermalStatusListener(context.mainExecutor,listener)
+        director.thermal(power.currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_SEVERE)
+        onDispose { power.removeThermalStatusListener(listener); director.close() }
+    }
+    val preferences = remember { context.getSharedPreferences("camera-guidance", android.content.Context.MODE_PRIVATE) }
+    LaunchedEffect(session) {
+        session.setLevelMode(if (preferences.getBoolean("strict-level", false)) com.rehearsecam.contracts.LevelMode.STRICT
+            else com.rehearsecam.contracts.LevelMode.RELAXED)
+    }
     val stage = session.state
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val controls = rememberCameraControls(stage !in listOf(IDLE, REVIEW), session)
     BackHandler(enabled = stage != IDLE) {
-        if (stage == CAPTURE) { if (!controls.busy) controls.stop() } else session.finish()
+        if (!controls.busy) {
+            if (stage == CAPTURE) controls.stop() else session.finish()
+        }
     }
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -73,6 +88,18 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
                     }
                 }
             } else Text(session.profile.name.lowercase().replaceFirstChar { it.uppercase() })
+            if (stage in listOf(IDLE, PREFLIGHT, SETUP)) {
+                Text("Camera level")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.rehearsecam.contracts.LevelMode.entries.forEach { mode ->
+                        FilterChip(session.spec.levelMode == mode, onClick = {
+                            session.setLevelMode(mode)
+                            preferences.edit().putBoolean("strict-level", mode == com.rehearsecam.contracts.LevelMode.STRICT).apply()
+                        }, label = { Text("${mode.name.lowercase().replaceFirstChar { it.uppercase() }} · ±${mode.toleranceDegrees.toInt()}°") })
+                    }
+                }
+            }
+            if (stage == SETUP) ShotOptions(session)
             if (session.profile == Profile.TALK && stage in listOf(IDLE, SETUP))
                 OutlinedTextField(session.script, { session.script = it }, label = { Text("Teleprompter script") })
             if (session.prompt.isNotBlank()) Text(session.prompt)
@@ -108,9 +135,9 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
                     REVIEW -> "Another take"
                 })
             }
-            if (stage !in listOf(IDLE, CAPTURE)) OutlinedButton(onClick = session::finish) { Text("End session") }
+            if (stage !in listOf(IDLE, CAPTURE)) OutlinedButton(enabled = !controls.busy, onClick = session::finish) { Text("End session") }
             session.archive?.let {
-                if (stage == IDLE) ArchivePanel(it)
+                if (stage == IDLE) ArchivePanel(it, session::rankTakes)
                 it.error.collectAsState().value?.let { message -> Text(message) }
             }
         }

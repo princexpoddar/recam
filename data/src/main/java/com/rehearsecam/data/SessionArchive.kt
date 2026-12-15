@@ -18,6 +18,7 @@ class SessionArchive(private val context: Context) : AutoCloseable {
     private var current: String? = null
     private var take: Take? = null
     private var firstFrame: Long? = null
+    private var takeWriter: BufferedWriter? = null
     private var pending = 0
 
     fun open(id: String, spec: ShotSpec, device: DeviceProfile) {
@@ -35,14 +36,16 @@ class SessionArchive(private val context: Context) : AutoCloseable {
         val session = current ?: return
         take = Take(UUID.randomUUID().toString(), session, null, 0, 0, 0, 0f).also(dao::take)
         firstFrame = null
+        takeWriter = file(requireNotNull(take).id).bufferedWriter()
     }
-    fun frame(obs: FrameObs, decision: FrameDecision) {
+    fun frame(obs: FrameObs, decision: FrameDecision, videoTimeNs: Long? = null) {
         val log = writer ?: return
         log.appendLine(ContractJson.encodeFrame(obs))
         if (++pending >= 15) { log.flush(); pending = 0 }
         val id = take?.id ?: return
+        if (videoTimeNs != null) takeWriter?.appendLine(ContractJson.encodeFrame(obs.copy(tNanos = videoTimeNs)))
         val start = firstFrame ?: obs.tNanos.also { firstFrame = it }
-        val ms = (obs.tNanos-start)/1_000_000
+        val ms = (videoTimeNs ?: (obs.tNanos-start))/1_000_000
         val box = decision.envelope
         dao.metric(MetricSample(id, ms, obs.pose?.takeIf { it.isNotEmpty() }?.let { points ->
             points.count { it.visibility >= .4f && it.x in 0f..1f && it.y in 0f..1f }.toFloat()/points.size
@@ -52,12 +55,17 @@ class SessionArchive(private val context: Context) : AutoCloseable {
     }
     fun discardUnfinishedTake() {
         val row = take ?: return
+        takeWriter?.close()
+        takeWriter = null
+        file(row.id).delete()
         db.runInTransaction { dao.discardMetrics(row.id); dao.discardTake(row.id) }
         take = null
         firstFrame = null
     }
     fun endTake(uri: Uri, report: TakeReport, durationMs: Long) {
         val row = take ?: return
+        takeWriter?.close()
+        takeWriter = null
         db.runInTransaction {
             dao.take(row.copy(mediaUri = uri.toString(), durationMs = durationMs, inMs = report.inMs,
                 outMs = report.outMs, takeScore = report.takeScore))
@@ -68,8 +76,19 @@ class SessionArchive(private val context: Context) : AutoCloseable {
         take = null
         writer?.flush()
     }
-    fun reviseAudio(session: String, uri: Uri, frames: List<FrameObs>, report: TakeReport) {
+    fun reviseAudio(session: String, uri: Uri, frames: List<FrameObs>, report: TakeReport, offsetNs: Long = 0) {
         val row = dao.recorded(session,uri.toString()) ?: return
+        if (frames.isEmpty()) return
+        val takeFile = file(row.id)
+        if (takeFile.exists()) {
+            val tempTake = File.createTempFile("capture-", ".jsonl",directory)
+            try {
+                tempTake.bufferedWriter().use { out ->
+                    frames.forEach { f -> out.appendLine(ContractJson.encodeFrame(f.copy(tNanos = offsetNs + f.tNanos - frames.first().tNanos))) }
+                }
+                android.system.Os.rename(tempTake.absolutePath,takeFile.absolutePath)
+            } finally { tempTake.delete() }
+        }
         val updates = frames.associateBy { it.tNanos }
         val path = file(session)
         val temp = File.createTempFile("audio-", ".jsonl",directory)
@@ -93,7 +112,7 @@ class SessionArchive(private val context: Context) : AutoCloseable {
             dao.clearTakeEvents(row.id)
             report.issues.forEach { dao.event(Event(takeId=row.id,tStartMs=it.startMs,tEndMs=it.endMs,code=it.code,
                 part=it.part,severity=it.severity.name,detailJson="{}")) }
-            frames.forEach { f -> f.audio?.let { dao.audio(row.id,(f.tNanos-frames.first().tNanos)/1_000_000,it.rmsDb) } }
+            frames.forEach { f -> f.audio?.let { dao.audio(row.id,(offsetNs+f.tNanos-frames.first().tNanos)/1_000_000,it.rmsDb) } }
         }
     }
     private fun File.outputStreamAppend() = java.io.FileOutputStream(this,true).bufferedWriter()
@@ -106,6 +125,17 @@ class SessionArchive(private val context: Context) : AutoCloseable {
         val id = current ?: return
         dao.photo(Photo(UUID.randomUUID().toString(), id, uri.toString(), mode.name, zoom, null, null))
     }
+    fun rankPhoto(uri: Uri, rank: RankedPhoto) = dao.rankPhoto(uri.toString(),rank.score,ContractJson.json.encodeToString(listOf(rank.reason)))
+    fun selectedPhotos(session: String) = dao.selectedPhotos(session)
+    fun takeReview(take: Take): TakeReport? {
+        val report = dao.takeReport(take.id) ?: return null
+        val scores = ContractJson.json.decodeFromString<Map<String,Float>>(report.scoresJson)
+        if (scores.isEmpty()) return null
+        val issues = dao.issues(take.id).map { Issue(it.tStartMs,it.tEndMs,it.code,it.part,Priority.valueOf(it.severity)) }
+        return TakeReport(scores,issues,null,report.recommendation,take.inMs,take.outMs,take.takeScore)
+    }
+    fun takes(session: String) = dao.takes(session)
+    fun hasTakeLog(id: String) = file(id).exists()
     fun sessions() = dao.sessions()
     private fun file(id: String) = File(directory, "${UUID.fromString(id)}.jsonl")
     fun export(id: String, destination: Uri) {
@@ -117,12 +147,14 @@ class SessionArchive(private val context: Context) : AutoCloseable {
     fun delete(id: String) {
         if (id == current) finish()
         dao.media(id).forEach { context.contentResolver.delete(Uri.parse(it), null, null) }
+        dao.takes(id).forEach { val path = file(it.id); check(!path.exists() || path.delete()) }
         val log = file(id)
         check(!log.exists() || log.delete()) { "Cannot delete observation log" }
         dao.deleteSession(id)
     }
     fun finish() {
-        writer?.close(); writer = null; current = null; take = null; firstFrame = null; pending = 0
+        if (take != null) discardUnfinishedTake()
+        writer?.close(); writer = null; current = null; firstFrame = null; pending = 0
     }
     override fun close() { finish(); db.close() }
 }

@@ -44,6 +44,7 @@ internal suspend fun runDirector(context: Context, text: String, director: Local
     request.label?.let(requestedRegions::add)
     for (action in actions) {
         if (session.state != stage || controls.camera !== device) return
+        android.util.Log.i("RehearseCamMetrics","director_action=${action.javaClass.simpleName}")
         when (action) {
             is Action.Spec -> {
                 session.changeSpec(respectRequest(action.value))

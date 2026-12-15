@@ -47,6 +47,7 @@ internal fun ReviewPanel(session: SessionController, report: TakeReport, directo
     }
     if (status.isNotEmpty()) Text(status)
     Text(report.recommendation)
+    report.presetPassed?.let { Text(if (it) "Preset checks passed" else "Preset checks need review") }
     if (session.audioSummary.isNotEmpty()) Text(session.audioSummary)
     var summary by remember(uri) { mutableStateOf("") }
     if (director.available) TextButton(onClick = {
