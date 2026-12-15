@@ -1,5 +1,7 @@
 package com.rehearsecam.framing
 
+import com.rehearsecam.contracts.CameraCommand
+import com.rehearsecam.contracts.DeviceProfile
 import com.rehearsecam.contracts.Finding
 import com.rehearsecam.contracts.FrameObs
 import com.rehearsecam.contracts.Lang
@@ -11,6 +13,8 @@ import com.rehearsecam.contracts.Utterance
 class Framing(
     shot: ShotSpec,
     lang: Lang = Lang.EN,
+    /** Needed for exposure control; without it no exposure commands are produced. */
+    device: DeviceProfile? = null,
     thresholds: RuleThresholds = RuleThresholds(),
 ) {
     val profile: ProfileSpec = Profiles.forShot(shot)
@@ -22,12 +26,30 @@ class Framing(
     )
 
     private val speaker = Speaker(lang, profile.alertPolicy)
+    private val exposure = device?.let { ExposureController(it) }
+    private val metering = MeteringTracker(profile.meter)
+    private val lighting = LightingAdvisor()
 
-    data class Result(val model: FrameModel, val findings: List<Finding>, val utterances: List<Utterance>)
+    data class Result(
+        val model: FrameModel,
+        val findings: List<Finding>,
+        val utterances: List<Utterance>,
+        val camera: List<CameraCommand>,
+    )
 
     fun update(obs: FrameObs, state: SessionState): Result {
         val model = modeler.update(obs)
-        val findings = rules.evaluate(model, state)
-        return Result(model, findings, speaker.select(findings, obs.tNanos, state))
+        val active = state in CONTROL_STATES
+        val findings = rules.evaluate(model, state) + if (active) lighting.evaluate(obs, state) else emptyList()
+        val camera = ArrayList<CameraCommand>(2)
+        if (active) {
+            metering.update(obs)?.let { camera += it }
+            exposure?.update(obs.luma.face, obs.tNanos)?.let { camera += it }
+        }
+        return Result(model, findings, speaker.select(findings, obs.tNanos, state), camera)
+    }
+
+    private companion object {
+        val CONTROL_STATES = setOf(SessionState.SETUP, SessionState.REHEARSAL, SessionState.ARMED, SessionState.CAPTURE)
     }
 }

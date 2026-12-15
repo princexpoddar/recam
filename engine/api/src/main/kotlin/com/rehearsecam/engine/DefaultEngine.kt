@@ -23,7 +23,7 @@ import com.rehearsecam.framing.Templates
 import com.rehearsecam.rehearsal.RehearsalPlanner
 
 /**
- * The Track B engine. onFrame runs the framing rules (B3) and guidance (B4); camera commands and the shutter
+ * The Track B engine. onFrame runs the framing rules (B3), guidance (B4), exposure and lighting (B6); mode policy and the shutter
  * come with later tasks. Each unimplemented method names the TASKS.md task that fills it in.
  */
 class DefaultEngine : Engine {
@@ -37,7 +37,7 @@ class DefaultEngine : Engine {
         this.spec = spec
         this.device = device
         this.lang = lang
-        this.framing = Framing(spec, lang)
+        this.framing = Framing(spec, lang, device)
         this.rehearsal = RehearsalPlanner(spec, device, lang)
     }
 
@@ -46,7 +46,7 @@ class DefaultEngine : Engine {
         return FrameDecision(
             findings = f.findings,
             utterances = f.utterances,
-            camera = emptyList(),     // B6, B9
+            camera = f.camera,
             fireShutter = false,      // B10
             envelope = f.model.envelope,
             safeRegion = f.model.safeRegion,

@@ -116,6 +116,16 @@ object Scenarios {
         ) { FrameSpec(BodyPose(), scene = Scene.BACKLIT) },
 
         Scenario(
+            "side_shadow", "Light from one side: the subject's left face half is 2.6× brighter than the right.",
+            Profile.TALK, 5.0,
+        ) { FrameSpec(BodyPose(), scene = Scene.SIDE_LIT) },
+
+        Scenario(
+            "colour_cast", "Warm tungsten light: the face is strongly orange.",
+            Profile.TALK, 5.0,
+        ) { FrameSpec(BodyPose(), scene = Scene.WARM_CAST) },
+
+        Scenario(
             "audio_silence", "Talking head whose microphone goes silent (−60 dBFS) from 2.0 s.",
             Profile.TALK, 8.0,
         ) { t ->

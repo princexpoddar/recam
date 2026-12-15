@@ -43,10 +43,16 @@ data class CameraModel(
     }
 }
 
-enum class Scene(val luma: LumaStats, val sharpness: Float) {
+/** Lighting of a scene. Chroma is the face ROI mean (Cb, Cr) centred on 0; skin sits near (−0.05, 0.08). */
+enum class Scene(val luma: LumaStats, val sharpness: Float, val chroma: ChromaStats = ChromaStats(faceCb = -0.05f, faceCr = 0.08f)) {
     NORMAL(LumaStats(global = 0.48f, face = 0.50f, background = 0.46f, faceLeftHalf = 0.50f, faceRightHalf = 0.49f, clippedHigh = 0.01f, clippedLow = 0.02f), 150f),
     DARK(LumaStats(global = 0.07f, face = 0.09f, background = 0.06f, faceLeftHalf = 0.09f, faceRightHalf = 0.09f, clippedHigh = 0.00f, clippedLow = 0.45f), 35f),
     BACKLIT(LumaStats(global = 0.60f, face = 0.22f, background = 0.78f, faceLeftHalf = 0.22f, faceRightHalf = 0.21f, clippedHigh = 0.06f, clippedLow = 0.12f), 110f),
+    /** Light from the subject's left only: one half of the face much brighter. */
+    SIDE_LIT(LumaStats(global = 0.42f, face = 0.43f, background = 0.40f, faceLeftHalf = 0.62f, faceRightHalf = 0.24f, clippedHigh = 0.01f, clippedLow = 0.05f), 140f),
+    /** Warm tungsten bulb: strong orange cast on the face. */
+    WARM_CAST(LumaStats(global = 0.47f, face = 0.49f, background = 0.45f, faceLeftHalf = 0.49f, faceRightHalf = 0.48f, clippedHigh = 0.01f, clippedLow = 0.02f), 145f,
+        ChromaStats(faceCb = -0.30f, faceCr = 0.28f)),
 }
 
 /** What the scripted scenario says about one instant. */
@@ -134,7 +140,7 @@ class SyntheticGenerator(
             hands = hands,
             face = face,
             luma = if (face == null) spec.scene.luma.copy(face = null, faceLeftHalf = null, faceRightHalf = null) else spec.scene.luma,
-            chroma = if (face == null) ChromaStats(null, null) else ChromaStats(faceCb = -0.05f, faceCr = 0.08f),
+            chroma = if (face == null) ChromaStats(null, null) else spec.scene.chroma,
             sharpness = r1(spec.scene.sharpness + rnd.nextGaussian() * 3.0),
             imu = ImuObs(
                 rollDeg = r2(spec.rollDeg + rnd.nextGaussian() * 0.05),
