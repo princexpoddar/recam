@@ -57,6 +57,17 @@ class DefaultEngineTest {
     }
 
     @Test
+    fun voiceGrammarAndTakeTools() {
+        val e = engine()
+        assertEquals(com.rehearsecam.contracts.Command.Photos(5), e.parseCommand("पाँच फ़ोटो"))
+        assertEquals(null, e.parseCommand("make it cinematic"))
+        val reports = listOf("hand_out", "clean").map { e.review(frames(it)) }
+        assertEquals(listOf(1, 0), e.rankTakes(reports))
+        val keys = e.solveReframe(frames("side_step"), com.rehearsecam.contracts.Aspect.VERTICAL_9_16, 1920, 1080)
+        assertEquals(frames("side_step").size, keys.size)
+    }
+
+    @Test
     fun renderUsesTheConfiguredLanguage() {
         val f = Finding("READY", Priority.GUIDANCE)
         assertEquals("Perfect. Hold your position.", engine().render(f).text)

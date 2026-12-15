@@ -20,6 +20,7 @@ import com.rehearsecam.contracts.Utterance
 import com.rehearsecam.contracts.VerifyResult
 import com.rehearsecam.compose.PhotoDirector
 import com.rehearsecam.framing.Framing
+import com.rehearsecam.grammar.Grammar
 import com.rehearsecam.framing.ShotKind
 import com.rehearsecam.framing.Templates
 import com.rehearsecam.rehearsal.RehearsalPlanner
@@ -30,7 +31,8 @@ import com.rehearsecam.framing.Profiles
 
 /**
  * The Track B engine. onFrame runs the framing rules (B3), guidance (B4), exposure and lighting (B6), modes (B9) and,
- * for photo shots, smart zoom and the smart shutter (B10). Each unimplemented method names the TASKS.md task that fills it in.
+ * for photo shots, smart zoom, the pose coach and the smart shutter (B10, B11). Review, ranking, reframing and the voice
+ * grammar come from B7, B12 and B13.
  */
 class DefaultEngine : Engine {
     private var spec: ShotSpec? = null
@@ -78,7 +80,7 @@ class DefaultEngine : Engine {
     override fun rankTakes(reports: List<TakeReport>): List<Int> = TakeRanking.rank(reports)
     override fun solveReframe(takeLog: List<FrameObs>, aspect: Aspect, srcW: Int, srcH: Int): List<CropKey> =
         Reframer(Profiles.forShot(checkNotNull(spec) { "configure() must be called first" })).solve(takeLog, aspect, srcW, srcH)
-    override fun parseCommand(text: String): Command? = TODO("B13")
+    override fun parseCommand(text: String): Command? = Grammar.parse(text)
     override fun render(finding: Finding): Utterance =
         Utterance(Templates.render(finding, lang), finding.severity, finding.code)
 }
