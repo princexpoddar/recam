@@ -1,8 +1,11 @@
 package com.rehearsecam.app
 
+import com.rehearsecam.export.exportTake
+
 import android.Manifest
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -14,7 +17,7 @@ import org.junit.Rule
 import org.junit.Test
 import java.io.File
 
-/** Acceptance test for the device track with the canned engine and a real CameraX recording. */
+/** Acceptance test for the device track with the production engine and a real CameraX recording. */
 class DeviceCaptureTest {
     @get:Rule(order = 0) val permissions: GrantPermissionRule = GrantPermissionRule.grant(
         Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
@@ -25,7 +28,19 @@ class DeviceCaptureTest {
         ui.waitUntil(if (label == "Continue to setup") 120_000 else 60_000) {
             ui.onAllNodes(match).fetchSemanticsNodes().isNotEmpty()
         }
-        ui.onNode(match).performSemanticsAction(SemanticsActions.OnClick)
+        ui.onNode(match).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+    }
+
+    // Opt-in screenshots and a camera clip for the offline demo kit.
+    private fun demoFolder(): File? {
+        if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("demo") != "1") return null
+        return File(ui.activity.getExternalFilesDir(null),"emulator-demo").apply { mkdirs() }
+    }
+    private fun demoShot(name: String) {
+        val folder = demoFolder() ?: return
+        ui.onNodeWithText("RehearseCam").performScrollTo()
+        val image = ui.onRoot().captureToImage().asAndroidBitmap()
+        File(folder,"$name.png").outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
     }
 
     @Test fun rehearsalRecordingPlaybackLogAndDelete() {
@@ -35,26 +50,67 @@ class DeviceCaptureTest {
         val logDirectory = File(context.filesDir,"observations")
         val uriBefore = media(context)
         try {
+            demoShot("01-profile")
             action("Prepare shot")
+            demoShot("02-preflight")
             action("Continue to setup")
+            demoShot("03-setup")
             action("Rehearse")
-            ui.waitUntil(90_000) { logDirectory.listFiles().orEmpty().any {
-                it.nameWithoutExtension !in existing && it.length() > 0
-            } }
+            val controller = ui.runOnUiThread { androidx.lifecycle.ViewModelProvider(ui.activity)[SessionController::class.java] }
+            ui.waitUntil(90_000) { ui.runOnUiThread { controller.latest != null } }
+            // The emulator has an empty virtual room. Supply a centred pose for verification only.
+            fun centredPose() = ui.runOnUiThread {
+                val frame = requireNotNull(controller.latest)
+                val pose = List(33) { i -> com.rehearsecam.contracts.Lm(.45f + (i % 2)*.1f,.32f+i*.011f) }
+                controller.observe(frame.copy(tNanos = frame.tNanos + 1, pose = pose))
+            }
+            centredPose()
             action("Plan framing")
+            centredPose()
             action("Verify new rehearsal")
+            demoShot("04-armed")
             action("Start take")
             ui.waitUntil(60_000) { ui.onAllNodesWithText("Stop take").fetchSemanticsNodes().isNotEmpty() }
-            Thread.sleep(2000) // Record a decodable interval beyond the first keyframe.
+            ui.waitUntil(90_000) { ui.runOnUiThread { controller.recordedMs >= 2200 } }
+            demoShot("05-capture")
             action("Stop take")
             ui.waitUntil(60_000) { ui.onAllNodesWithText("Another take").fetchSemanticsNodes().isNotEmpty() }
+            ui.waitUntil(90_000) { ui.onAllNodes(hasText("Recorded audio ·",substring=true)).fetchSemanticsNodes().isNotEmpty() }
+            demoShot("06-review")
             val uri = (media(context) - uriBefore).single()
+            demoFolder()?.let { folder ->
+                requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+                    File(folder,"take.mp4").outputStream().use(input::copyTo)
+                }
+            }
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(context,uri)
                 assertTrue(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() >= 1000)
                 assertNotNull(retriever.getFrameAtTime(500_000,MediaMetadataRetriever.OPTION_CLOSEST_SYNC))
             } finally { retriever.release() }
+            for (aspect in com.rehearsecam.contracts.Aspect.entries) {
+                val portrait = aspect == com.rehearsecam.contracts.Aspect.VERTICAL_9_16
+                val report = com.rehearsecam.contracts.TakeReport(emptyMap(),emptyList(),null,"",100,1200,0f)
+                val exported = kotlinx.coroutines.runBlocking {
+                    exportTake(context,uri,report,aspect) { _, w, h ->
+                        val ratio = (if (portrait) 9f/16 else 16f/9) * h / w
+                        val width = minOf(1f,ratio)*.6f
+                        val height = minOf(1f,1f/ratio)*.6f
+                        listOf(com.rehearsecam.contracts.CropKey(0,.4f,.5f,width,height,0f),
+                            com.rehearsecam.contracts.CropKey(1_000_000_000,.6f,.5f,width,height,2f))
+                    }
+                }
+                try {
+                    val metadata = MediaMetadataRetriever()
+                    try {
+                        metadata.setDataSource(context,exported)
+                        val frame = requireNotNull(metadata.getFrameAtTime(500_000))
+                        assertEquals(portrait,frame.height > frame.width)
+                        assertTrue(metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() in 800..1400)
+                    } finally { metadata.release() }
+                } finally { context.contentResolver.delete(exported,null,null) }
+            }
             action("Another take")
             action("End session")
             val session = archive.sessions().single { it.id !in existing }
@@ -80,8 +136,22 @@ class DeviceCaptureTest {
             arrayOf("Pictures/RehearseCam/"),null)?.use { it.count } ?: 0
         val before = count()
         try {
+            action("Travel")
             action("Prepare shot")
             action("Continue to setup")
+            val controller = ui.runOnUiThread { androidx.lifecycle.ViewModelProvider(ui.activity)[SessionController::class.java] }
+            ui.waitUntil(90_000) { ui.runOnUiThread { controller.latest?.audio?.labels?.isNotEmpty() == true } }
+            action("Voice and text commands")
+            ui.onNode(hasSetTextAction()).performTextInput("A cinematic portrait. Keep the waterfall clear.")
+            action("Run command")
+            ui.waitUntil(30_000) { ui.onAllNodesWithTag("mark-region").fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithTag("mark-region").performScrollTo().performTouchInput {
+                click(percentOffset(.2f,.2f)); click(percentOffset(.75f,.8f))
+            }
+            val protected = ui.runOnUiThread { controller.spec }
+            assertEquals("cinematic",protected.style)
+            assertFalse(protected.landscape)
+            assertTrue(requireNotNull(protected.keepClear["waterfall"]).x1 > .7f)
             action("Camera controls")
             action("2×")
             action("Six photos")

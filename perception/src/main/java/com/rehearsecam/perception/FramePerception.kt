@@ -46,6 +46,14 @@ class FramePerception(private val context: Context) : AutoCloseable {
         FaceLandmarker.createFromOptions(context, FaceLandmarker.FaceLandmarkerOptions.builder()
             .setBaseOptions(base).setOutputFaceBlendshapes(true).setRunningMode(RunningMode.VIDEO).build())
     } }
+    private val segmenter = lazy { model("selfie") { base ->
+        val options = com.google.mediapipe.tasks.vision.imagesegmenter.ImageSegmenter.ImageSegmenterOptions.builder()
+            .setBaseOptions(base).setRunningMode(RunningMode.VIDEO).setOutputConfidenceMasks(true).build()
+        com.google.mediapipe.tasks.vision.imagesegmenter.ImageSegmenter.createFromOptions(context,options)
+    } }
+    @Volatile var audio: SoundMeter? = null
+    private var lastMask = -1L
+    private var mask: NormRect? = null
     private var lastPose = -1L
     private var lastHand = -1L
     private var lastFace = -1L
@@ -107,10 +115,32 @@ class FramePerception(private val context: Context) : AutoCloseable {
                 }
                 lastFace = time
             }
+            if (profile != Profile.TRAVEL || schedule != ThermalPolicy.FULL) mask = null
+            else if (lastMask < 0 || time-lastMask >= (if (capture) 2000 else 1000)) {
+                val masks = segmenter.value.segmentForVideo(mp,time).confidenceMasks().orElse(emptyList())
+                try {
+                    mask = masks.lastOrNull()?.let { imageMask ->
+                        val values = com.google.mediapipe.framework.image.ByteBufferExtractor.extract(imageMask)
+                            .order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
+                        val w = imageMask.width
+                        val h = imageMask.height
+                        var x0 = w; var y0 = h; var x1 = -1; var y1 = -1
+                        for (y in 0 until h step 2) for (x in 0 until w step 2) {
+                            if (values[y*w+x] > .5f) {
+                                x0 = minOf(x0,x); x1 = maxOf(x1,x)
+                                y0 = minOf(y0,y); y1 = maxOf(y1,y)
+                            }
+                        }
+                        if (x1 < x0) null else NormRect(x0.toFloat()/w,y0.toFloat()/h,
+                            minOf(w,x1+2).toFloat()/w,minOf(h,y1+2).toFloat()/h)
+                    }
+                } finally { masks.forEach { it.close() } }
+                lastMask = time
+            }
             val q = quality(image, face?.box, pose?.let(::bounds))
             contrast = q.contrast
             val obs = FrameObs(image.imageInfo.timestamp, zoom, front, pose, world, hands, face,
-                q.luma, q.chroma, q.sharpness, imu.read(), null)
+                q.luma, q.chroma, q.sharpness, imu.read(), audio?.latest, mask)
             if (!updates.tryEmit(obs)) runBlocking { updates.emit(obs) }
         } finally {
             mp.close()
@@ -130,6 +160,7 @@ class FramePerception(private val context: Context) : AutoCloseable {
         if (poseTask.isInitialized()) poseTask.value.close()
         if (handTask.isInitialized()) handTask.value.close()
         if (faceTask.isInitialized()) faceTask.value.close()
+        if (segmenter.isInitialized()) segmenter.value.close()
         imu.close()
     }
 }

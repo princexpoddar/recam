@@ -1,8 +1,11 @@
 package com.rehearsecam.app
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
 import androidx.lifecycle.ViewModel
 import com.rehearsecam.contracts.*
 import com.rehearsecam.contracts.SessionState.*
@@ -13,6 +16,19 @@ import javax.inject.Inject
 class SessionController @Inject constructor(private val engine: Engine, val archive: ArchiveQueue? = null) : ViewModel() {
     private var id = java.util.UUID.randomUUID().toString()
     private var recordingStart = 0L
+    var recordedMs by mutableLongStateOf(0)
+        private set
+    fun videoProgress(ms: Long, bytes: Long) {
+        if (state == CAPTURE && bytes > 0) recordedMs = ms
+    }
+    fun failedRecording(message: String) {
+        if (state != CAPTURE) return
+        archive?.submit { discardUnfinishedTake() }
+        frames.clear()
+        recordedMs = 0
+        state = ARMED
+        prompt = message
+    }
     private var liveSupervision = true
     private val gaps = mutableListOf<Issue>()
     private var gapStart: Long? = null
@@ -44,17 +60,49 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         private set
     private val frames = mutableListOf<FrameObs>()
 
-    fun select(profile: Profile) { if (state == IDLE) this.profile = profile }
+    var language by mutableStateOf(Lang.EN)
+    var script by mutableStateOf("")
+    var spec by mutableStateOf(defaultSpec(profile))
+        private set
+    private var device: DeviceProfile? = null
+    private var reviewedFrames: List<FrameObs> = emptyList()
+    var regionToMark by mutableStateOf<String?>(null)
+        private set
+    fun askForRegion(label: String) {
+        if (state == SETUP) regionToMark = label
+    }
+    fun markRegion(box: NormRect) {
+        val label = regionToMark ?: return
+        if (state == SETUP) changeSpec(spec.copy(keepClear=spec.keepClear + (label to box)))
+        regionToMark = null
+    }
+    fun cancelRegion() { regionToMark = null }
+    var latest: FrameObs? = null
+        private set
+    fun crops(aspect: Aspect, width: Int, height: Int) = engine.solveReframe(reviewedFrames, aspect, width, height)
+    private fun defaultSpec(p: Profile) = ShotSpec(p, emptyList(), emptyMap(), p == Profile.DANCE, silentDuringTake = p == Profile.DANCE)
+    fun changeSpec(value: ShotSpec) {
+        if (state !in listOf(IDLE, PREFLIGHT, SETUP)) return
+        spec = value
+        profile = value.profile
+        device?.let { configure(it, true) }
+    }
+
+    fun select(profile: Profile) { if (state == IDLE) changeSpec(defaultSpec(profile)) }
     fun parse(text: String) = engine.parseCommand(text)
 
-    fun configure(device: DeviceProfile) {
-        val spec = ShotSpec(profile, emptyList(), emptyMap(), profile == Profile.DANCE, silentDuringTake = profile == Profile.DANCE)
-        engine.configure(spec, device, Lang.EN)
+    fun configure(device: DeviceProfile, force: Boolean = false) {
+        if (!force && this.device == device) return
+        this.device = device
+        engine.configure(spec, device, language)
         val sessionId = id
-        archive?.submit { open(sessionId, spec, device) }
+        val configuredSpec = spec
+        archive?.submit { open(sessionId, configuredSpec, device) }
     }
 
     fun observe(frame: FrameObs) {
+        if (device == null) return
+        latest = frame
         val result = engine.onFrame(frame, state)
         decision = result
         result.utterances.firstOrNull()?.let { prompt = it.text }
@@ -72,7 +120,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         state = when (state) {
             IDLE -> PREFLIGHT
             PREFLIGHT -> SETUP
-            SETUP -> { plan = null; REHEARSAL }
+            SETUP -> { plan = null; regionToMark = null; REHEARSAL }
             REHEARSAL -> {
                 val previous = plan
                 val result = if (previous != null) engine.verify(frames) else null
@@ -84,14 +132,18 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
                 if (verified) ARMED else REHEARSAL
             }
             ARMED -> {
+                prompt = ""
+                recordedMs = 0
                 recordingStart = System.nanoTime() / 1_000_000
                 gaps.clear(); gapStart = if (paused) 0L else null
                 archive?.submit { beginTake() }
                 CAPTURE
             }
             CAPTURE -> {
+                prompt = ""
                 closeGap()
-                val reviewed = engine.review(frames)
+                reviewedFrames = frames.toList()
+                val reviewed = engine.review(reviewedFrames)
                 if (!liveSupervision) gaps.add(Issue(0,takeTime(),"UNSUPERVISED_CAMERA",null,Priority.INFO))
                 report = if (gaps.isEmpty()) reviewed else reviewed.copy(
                     scores = if (frames.isEmpty()) emptyMap() else reviewed.scores,
@@ -104,13 +156,43 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         frames.clear()
     }
 
-    fun recorded(uri: android.net.Uri) {
+    var audioSummary by mutableStateOf("")
+        private set
+
+    fun recorded(uri: android.net.Uri, sound: suspend () -> java.util.NavigableMap<Long, AudioObs>) {
         if (state != CAPTURE) return
         media = uri
         advance()
         val result = report ?: return
         val duration = System.nanoTime() / 1_000_000 - recordingStart
         archive?.submit { endTake(uri, result, duration) }
+        val sessionId = id
+        val captured = reviewedFrames
+        audioSummary = "Checking recorded audio…"
+        viewModelScope.launch {
+            try {
+                val windows = sound()
+                if (media != uri || state != REVIEW || id != sessionId) return@launch
+                audioSummary = if (windows.isEmpty()) "No audio track" else {
+                    val loudest = windows.values.maxOf { it.rmsDb }
+                    val clipped = windows.values.maxOf { it.clippedFraction }
+                    "Recorded audio · peak window ${loudest.toInt()} dBFS · worst clipping ${"%.1f".format(clipped*100)}%"
+                }
+                if (windows.isEmpty() || captured.isEmpty()) return@launch
+                val origin = captured.first().tNanos
+                val enriched = captured.map { f ->
+                    val ms = (f.tNanos-origin)/1_000_000
+                    f.copy(audio = windows.floorEntry(ms)?.value ?: windows.firstEntry()?.value)
+                }
+                reviewedFrames = enriched
+                val updated = engine.review(enriched)
+                val revised = if (gaps.isEmpty()) updated else updated.copy(issues = (updated.issues+gaps).sortedBy { it.startMs },
+                    recommendation=result.recommendation,outMs=result.outMs,presetPassed=null)
+                report = revised
+                archive?.submit { reviseAudio(sessionId,uri,enriched,revised) }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { if (media == uri) audioSummary = "Recorded audio analysis unavailable" }
+        }
     }
 
     override fun onCleared() { archive?.close() }
@@ -118,6 +200,10 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
     fun finish() {
         archive?.submit { finish() }
         id = java.util.UUID.randomUUID().toString()
+        reviewedFrames = emptyList()
+        latest = null
+        regionToMark = null
+        device = null
         media = null
         plan = null
         state = IDLE

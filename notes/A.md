@@ -4,9 +4,9 @@ Status and contract-change requests. Only Person A edits this file.
 
 ## Device branch
 
-The device modules implement the Compose session flow, camera and capability controls, local perception, session storage, speech and gesture input, preflight, review playback, and thermal scheduling. The branch uses `FakeEngine` until integration. Scores, rehearsal results, and sample issues from this engine are demonstration data.
+The device modules implement the Compose session flow, camera and capability controls, local perception, session storage, speech and gesture input, preflight, review playback, and thermal scheduling. The app binds `DefaultEngine` to the session. The fake engine lives in the JVM test sources.
 
-Build with JDK 17 or later and Android SDK 35. The first build resolves the pinned Android dependencies and downloads three SHA-256-checked MediaPipe assets. Camera use and frame analysis run offline after installation.
+Build with JDK 17 or later and Android SDK 35. The first build resolves the pinned Android dependencies and downloads five SHA-256-checked models. Camera use and frame analysis run offline after installation.
 
 ```sh
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :voice:testDebugUnitTest :perception:testDebugUnitTest :contracts:test
@@ -15,15 +15,23 @@ Build with JDK 17 or later and Android SDK 35. The first build resolves the pinn
 
 ### Verified on an Android 14 emulator
 
-Seven JVM tests and two Android instrumentation tests pass. The device tests use the real camera, MediaStore, MediaMetadataRetriever and Room. They exercise a complete rehearsal and recording, decode a video frame, round-trip the private JSONL log, start another take, capture six photos, and verify media and log deletion. Run them on a disposable emulator with `./gradlew :app:connectedDebugAndroidTest`.
+The device tests exercise CameraX, MediaStore, MediaMetadataRetriever and Room. The empty emulator scene receives a centred landmark fixture during rehearsal verification. They exercise a complete rehearsal and recording, decode a video frame, round-trip the private JSONL log, start another take, capture six photos, and verify media and log deletion. Run them on a disposable emulator with `./gradlew :app:connectedDebugAndroidTest`.
 
 A separate manual take lasted 9.029 seconds at 1280×720. This emulator uses the limited-stream fallback. It analyzes rehearsal frames, records the take, then flags the entire unsupervised interval in review. A physical phone is still needed to measure simultaneous capture and inference, vendor camera extensions, sustained thermal behavior, and acoustic and haptic feedback.
 
-### Remaining scope
+### Director, export and finale kit
 
-A11 has a camera-tool validator in `:director`. It checks model argument types, active session state, lens limits, available modes, low-light support and metering regions before producing frozen camera commands. Run `./gradlew :director:testDebugUnitTest` to test this component. Connecting the local model and routing its calls into the running app are still open.
+The default build supports locally installed Gemma E2B. The director receives a setup keyframe and validates up to four actions. State, capability, numeric bounds and turn timing constrain execution. Grammar commands remain available during warm-up and after a timeout. Generated review summaries select facts from the measured report.
 
-A11–A14 cover the optional local language-model director, reframed export, additional scene and audio models, and finale kit. The pushed device build uses the local pose, gesture and face models. Open-ended speech currently reports an unknown command. Voice input needs an installed on-device recognizer.
+A Travel request such as “Take a cinematic portrait and keep the waterfall clear” also works through the offline fallback. When a turn has no usable coordinates, the user marks two corners in the preview. The app converts front-camera taps to the unmirrored observation coordinates and draws the protected region. Explicit portrait or landscape instructions take precedence over a suggested model orientation.
+
+Media3 exports the review trim with interpolated crop and roll keys. A take without camera observations uses a centre crop. Setup and rehearsal use YAMNet with the microphone. During recording CameraX owns the microphone. Review decodes the saved audio track and aligns YAMNet labels and measured levels to the captured observations. Travel uses selfie segmentation at one-second intervals before capture and two-second intervals during capture. Thermal pressure suspends segmentation.
+
+The Talk profile offers a paced script. The language selector configures the engine templates, on-device recognizer and TTS voice. Build and install both variants using the [offline kit instructions](../app/kit/README.md).
+
+The team still needs real, independently labelled takes for Table 11. The recording and label pairs feed `:engine:harness:run --args="metrics <directory>"`. Device timing, vendor extensions and the target-phone demo need physical measurements.
+
+The Android 14 emulator completed a CameraX recording with audio, two reframed exports, a six-photo Travel burst and session deletion in airplane mode. A separate red/blue test clip verifies that each exported aspect moves across the image. The default x86 emulator omits AVX. Installing the Gemma file on that CPU exercises the offline fallback. A Windows CPU run using the same Gemma weights located the television in a frame from the emulator camera. The director converts Gemma's top/left/bottom/right thousandths to the shared normalized rectangle.
 
 ### Integration agreements
 

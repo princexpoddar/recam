@@ -42,16 +42,17 @@ internal fun dispatch(command: Command, session: SessionController, controls: Ca
 }
 
 @Composable
-internal fun InputPanel(controls: CameraControls, submit: (String) -> Unit) {
+internal fun InputPanel(controls: CameraControls, language: Lang, submit: (String) -> Unit) {
     val context = LocalContext.current
     val latest by rememberUpdatedState(submit)
     val input = remember(context) { OnDeviceInput(context, { latest(it) }, { controls.message = it }) }
     val activity = context as? MainActivity
-    DisposableEffect(input,activity) {
+    DisposableEffect(input,activity,language) {
         activity?.talkKey = { down ->
-            if (down) input.start(Locale.ENGLISH) else input.release()
+            controls.listening = down
+            if (down) input.start(if (language == Lang.HI) Locale.forLanguageTag("hi-IN") else Locale.ENGLISH) else input.release()
         }
-        onDispose { activity?.talkKey = null; input.close() }
+        onDispose { activity?.talkKey = null; controls.listening = false; input.close() }
     }
     var show by remember { mutableStateOf(false) }
     TextButton(onClick = { show = !show }) { Text("Voice and text commands") }

@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -21,11 +22,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 internal class CameraControls(private val scope: kotlinx.coroutines.CoroutineScope) {
+    var keyframe: (() -> ByteArray?)? = null
+    var say: ((Utterance) -> Unit)? = null
     var camera by mutableStateOf<DeviceCamera?>(null)
     val ready get() = camera != null
     var busy by mutableStateOf(false)
     var preflightOk by mutableStateOf(false)
     var message by mutableStateOf("")
+    var listening by mutableStateOf(false)
     var countdown by mutableStateOf(0)
     private var countdownJob: kotlinx.coroutines.Job? = null
     fun cancelCountdown() { countdownJob?.cancel(); countdown = 0 }
@@ -37,12 +41,12 @@ internal class CameraControls(private val scope: kotlinx.coroutines.CoroutineSco
                 for (number in 3 downTo 1) { countdown = number; kotlinx.coroutines.delay(1000) }
                 countdown = 0
                 if (camera !== device || session.state != SessionState.ARMED) { busy = false; return@launch }
-                device.start(onStarted = { session.startTake(device.supervisesVideo); busy = false }, onFinish = { uri, error ->
+                device.start(onStarted = { session.startTake(device.supervisesVideo); busy = false }, onProgress = session::videoProgress, onFinish = { uri, error ->
                 busy = false
 
                 message = error ?: "Take saved"
                 if (session.state == SessionState.CAPTURE) {
-                    if (uri != null && error == null) session.recorded(uri) else session.finish()
+                    if (uri != null && error == null) session.recorded(uri) { com.rehearsecam.perception.recordedSound(device.applicationContext,uri) } else session.failedRecording(error ?: "No video saved. Start a new take.")
                 }
             })
             } catch (e: CancellationException) { busy = false; throw e }
@@ -92,11 +96,40 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
     var debug by remember { mutableStateOf(false) }
     val thermal = thermalPolicy(context,debug)
     val perception = remember(owner, view) { com.rehearsecam.perception.FramePerception(context.applicationContext) }
+    val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState().value
+    val meterActive = resumed == androidx.lifecycle.Lifecycle.State.RESUMED && !controls.listening &&
+        thermal == com.rehearsecam.perception.ThermalPolicy.FULL && stage in listOf(SessionState.PREFLIGHT,SessionState.SETUP,SessionState.REHEARSAL) &&
+        ContextCompat.checkSelfPermission(context,Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    DisposableEffect(meterActive,perception) {
+        val meter = if (meterActive) com.rehearsecam.perception.SoundMeter(context.applicationContext) else null
+        perception.audio = meter
+        meter?.start()
+        onDispose { perception.audio = null; meter?.close() }
+    }
     SideEffect { perception.thermal = thermal; session.pressure(thermal.maxHz == 0) }
     SideEffect { perception.state = stage; perception.profile = session.profile }
     var observation by remember { mutableStateOf<FrameObs?>(null) }
     val voice = remember(context) { com.rehearsecam.voice.VoiceOutput(context) { controls.camera?.torch(it) } }
-    DisposableEffect(voice) { onDispose { voice.close() } }
+    LaunchedEffect(voice,session.language) { voice.language(session.language) }
+    DisposableEffect(voice,view) {
+        controls.say = { if (session.profile != Profile.SIGN) voice.speak(it) }
+        controls.keyframe = {
+            view.bitmap?.let { raw ->
+                val width = minOf(384,raw.width)
+                val scaled = android.graphics.Bitmap.createScaledBitmap(raw,width,(raw.height*width/raw.width).coerceAtLeast(1),true)
+                val front = observation?.frontCamera == true
+                val bitmap = if (front) android.graphics.Bitmap.createBitmap(scaled,0,0,scaled.width,scaled.height,
+                    android.graphics.Matrix().apply { setScale(-1f,1f) },true) else scaled
+                try {
+                    java.io.ByteArrayOutputStream().use { out ->
+                        bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,80,out)
+                        out.toByteArray()
+                    }
+                } finally { if (bitmap !== scaled) bitmap.recycle(); if (scaled !== raw) scaled.recycle(); raw.recycle() }
+            }
+        }
+        onDispose { controls.keyframe = null; controls.say = null; voice.close() }
+    }
     LaunchedEffect(stage) { if (stage == SessionState.CAPTURE) voice.quiet() }
     val preflight = remember(perception) { PreflightWindow() }
     LaunchedEffect(session.plan) {
@@ -122,7 +155,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
             if (session.state == SessionState.PREFLIGHT) preflight.update(frame,perception.contrast)
             observation = frame
             session.observe(frame)
-            val quietTake = session.state == SessionState.CAPTURE && session.profile == Profile.DANCE
+            val quietTake = session.state == SessionState.CAPTURE && session.spec.silentDuringTake
             val visual = session.profile == Profile.SIGN
             val decision = session.decision
             decision?.camera?.forEach { commands.trySend(it) }
@@ -145,10 +178,23 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
     val portrait = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_PORTRAIT
     if (stage == SessionState.PREFLIGHT) PreflightPanel(context,session,controls,preflight,portrait)
-    Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+    val fill = observation?.let { it.frontCamera && (it.luma.face ?: it.luma.global) < .42f } == true
+    val fillColour = if (fill) androidx.compose.ui.graphics.Color(0xFFFFE8CE) else androidx.compose.ui.graphics.Color.Transparent
+    Box(Modifier.fillMaxWidth().height(240.dp).background(fillColour), contentAlignment = androidx.compose.ui.Alignment.Center) {
         Box(Modifier.aspectRatio(if (portrait) 9f/16 else 16f/9, matchHeightConstraintsFirst = true)) {
             AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
             LandmarkOverlay(observation, session.decision)
+            if (stage == SessionState.SETUP) KeepClearOverlay(session,observation?.frontCamera == true)
+            if (session.profile == Profile.TALK && session.script.isNotBlank() && stage == SessionState.CAPTURE) {
+                val lines = remember(session.script) { session.script.trim().split(Regex("\\s+")).chunked(8) }
+                var line by remember { mutableIntStateOf(0) }
+                LaunchedEffect(lines) {
+                    for (index in 1 until lines.size) { kotlinx.coroutines.delay(3600); line = index }
+                }
+                Surface(Modifier.align(androidx.compose.ui.Alignment.TopCenter), color = androidx.compose.ui.graphics.Color.Black.copy(alpha = .8f)) {
+                    Text(lines[line].joinToString(" "), Modifier.padding(6.dp), color = androidx.compose.ui.graphics.Color.White)
+                }
+            }
             if (controls.countdown > 0) Text(controls.countdown.toString(),Modifier.align(androidx.compose.ui.Alignment.Center),
                 color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.displayLarge)
         }
@@ -174,6 +220,15 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
     }
     if (controls.ready && !device.supervisesVideo) {
         Text("This camera supports rehearsal analysis. Video records without live supervision.")
+    }
+    if (stage == SessionState.SETUP && (session.profile == Profile.TRAVEL || session.regionToMark != null)) {
+        val label = session.regionToMark
+        if (label != null) {
+            Text("Tap two opposite corners of the $label in the preview.")
+            TextButton(onClick = session::cancelRegion) { Text("Cancel marking") }
+        } else TextButton(onClick = { session.askForRegion(session.spec.keepClear.keys.lastOrNull() ?: "background") }) {
+            Text(if (session.spec.keepClear.isEmpty()) "Mark a background region" else "Adjust protected region")
+        }
     }
     TextButton(onClick = { debug = !debug }) { Text("Camera controls") }
     if (debug && stage != SessionState.CAPTURE) {

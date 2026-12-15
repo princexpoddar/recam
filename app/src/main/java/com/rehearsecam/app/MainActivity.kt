@@ -8,7 +8,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -39,6 +40,9 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 internal fun SessionScreen(session: SessionController = viewModel()) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val director = remember(context) { com.rehearsecam.director.LocalDirector(context.applicationContext) }
+    DisposableEffect(director) { director.prepare(); onDispose { director.close() } }
     val stage = session.state
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val controls = rememberCameraControls(stage !in listOf(IDLE, REVIEW), session)
@@ -51,6 +55,14 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
             Text("RehearseCam", style = MaterialTheme.typography.headlineLarge)
             Text(stage.name.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.titleLarge)
             if (stage == IDLE) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.rehearsecam.contracts.Lang.entries.forEach { language ->
+                        FilterChip(session.language == language, { session.language = language },
+                            label = { Text(if (language == com.rehearsecam.contracts.Lang.HI) "हिन्दी" else "English") })
+                    }
+                }
+                val directorStatus by director.status.collectAsState()
+                if (directorStatus.isNotEmpty()) Text(directorStatus)
                 Text("Choose your shot")
                 Profile.entries.chunked(3).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -61,13 +73,20 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
                     }
                 }
             } else Text(session.profile.name.lowercase().replaceFirstChar { it.uppercase() })
+            if (session.profile == Profile.TALK && stage in listOf(IDLE, SETUP))
+                OutlinedTextField(session.script, { session.script = it }, label = { Text("Teleprompter script") })
             if (session.prompt.isNotBlank()) Text(session.prompt)
-            if (stage == REVIEW) session.report?.let { ReviewPanel(session.media,it) }
+            if (stage == CAPTURE) Text("Recording · ${session.recordedMs/1000} s")
+            if (stage == REVIEW) session.report?.let { ReviewPanel(session,it,director) }
             if (stage !in listOf(IDLE, REVIEW)) CameraPanel(controls, session)
-            if (stage != IDLE) InputPanel(controls) { text ->
+            if (stage != IDLE) InputPanel(controls, session.language) { text ->
                 val command = session.parse(text)
                 if (command != null) dispatch(command,session,controls,scope)
-                else controls.message = "Unknown command: $text"
+                else scope.launch {
+                    try { runDirector(context,text,director,session,controls,scope) }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { controls.message=e.message ?: "Director unavailable" }
+                }
             }
             if (stage == REVIEW && controls.message.isNotBlank()) Text(controls.message)
             Button(enabled = !controls.busy && (stage != PREFLIGHT || controls.preflightOk && controls.ready) &&

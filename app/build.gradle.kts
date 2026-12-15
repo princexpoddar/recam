@@ -11,6 +11,7 @@ hilt { enableAggregatingTask = false }
 
 android {
     namespace = "com.rehearsecam.app"
+    androidResources.noCompress += "task"
     compileSdk = 35
     defaultConfig {
         applicationId = "com.rehearsecam.app"
@@ -31,6 +32,9 @@ kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.J
 dependencies {
     implementation(project(":contracts"))
     implementation(project(":camera"))
+    implementation(project(":engine:api"))
+    implementation(project(":director"))
+    implementation(project(":export"))
     implementation(project(":perception"))
     implementation(project(":data"))
     implementation(project(":voice"))
