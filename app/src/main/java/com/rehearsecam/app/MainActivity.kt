@@ -70,7 +70,8 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
                 else controls.message = "Unknown command: $text"
             }
             if (stage == REVIEW && controls.message.isNotBlank()) Text(controls.message)
-            Button(enabled = !controls.busy && (stage !in listOf(ARMED, CAPTURE) || controls.ready),
+            Button(enabled = !controls.busy && (stage != PREFLIGHT || controls.preflightOk && controls.ready) &&
+                (stage !in listOf(ARMED, CAPTURE) || controls.ready),
                 onClick = {
                     when (stage) {
                         ARMED -> controls.start(session)

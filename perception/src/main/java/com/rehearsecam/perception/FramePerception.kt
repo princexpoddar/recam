@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 class FramePerception(private val context: Context) : AutoCloseable {
     @Volatile var state = SessionState.IDLE
     @Volatile var profile = Profile.DANCE
+    @Volatile var contrast: Float = 0f
+        private set
     private val updates = MutableSharedFlow<FrameObs>(extraBufferCapacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val frames = updates.asSharedFlow()
     private val imu = MotionSensors(context)
@@ -98,6 +100,7 @@ class FramePerception(private val context: Context) : AutoCloseable {
                 lastFace = time
             }
             val q = quality(image, face?.box, pose?.let(::bounds))
+            contrast = q.contrast
             updates.tryEmit(FrameObs(image.imageInfo.timestamp, zoom, front, pose, world, hands, face,
                 q.luma, q.chroma, q.sharpness, imu.read(), null))
         } finally {

@@ -24,6 +24,7 @@ internal class CameraControls {
     var camera by mutableStateOf<DeviceCamera?>(null)
     val ready get() = camera != null
     var busy by mutableStateOf(false)
+    var preflightOk by mutableStateOf(false)
     var message by mutableStateOf("")
     var media by mutableStateOf<Uri?>(null)
     fun start(session: SessionController) {
@@ -84,9 +85,11 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
     val voice = remember(context) { com.rehearsecam.voice.VoiceOutput(context) { controls.camera?.torch(it) } }
     DisposableEffect(voice) { onDispose { voice.close() } }
     LaunchedEffect(stage) { if (stage == SessionState.CAPTURE) voice.quiet() }
+    val preflight = remember(perception) { PreflightWindow() }
     val hold = remember(perception) { com.rehearsecam.voice.GestureHold() }
     LaunchedEffect(perception, voice) {
         perception.frames.collect { frame ->
+            if (session.state == SessionState.PREFLIGHT) preflight.update(frame,perception.contrast)
             observation = frame
             session.observe(frame)
             val quietTake = session.state == SessionState.CAPTURE && session.profile == Profile.DANCE
@@ -108,6 +111,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
     }
     val portrait = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_PORTRAIT
+    if (stage == SessionState.PREFLIGHT) PreflightPanel(context,session,controls,preflight,portrait)
     Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
         Box(Modifier.aspectRatio(if (portrait) 9f/16 else 16f/9, matchHeightConstraintsFirst = true)) {
             AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())

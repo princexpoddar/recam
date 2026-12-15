@@ -3,7 +3,7 @@ package com.rehearsecam.perception
 import androidx.camera.core.ImageProxy
 import com.rehearsecam.contracts.*
 
-internal data class Quality(val luma: LumaStats, val chroma: ChromaStats, val sharpness: Float)
+internal data class Quality(val luma: LumaStats, val chroma: ChromaStats, val sharpness: Float, val contrast: Float)
 
 /** Samples the YUV planes before conversion. ROI input uses upright, unmirrored crop coordinates. */
 internal fun quality(image: ImageProxy, face: NormRect?, subject: NormRect?): Quality {
@@ -16,7 +16,7 @@ internal fun quality(image: ImageProxy, face: NormRect?, subject: NormRect?): Qu
         return buffers[i].get(index).toInt() and 255
     }
     fun inside(x: Float, y: Float, box: NormRect?) = box != null && x in box.x0..box.x1 && y in box.y0..box.y1
-    var total = 0; var count = 0; var high = 0; var low = 0
+    var total = 0; var count = 0; var high = 0; var low = 0; var squares = 0.0
     var faceSum = 0; var faceCount = 0; var leftSum = 0; var leftCount = 0; var cb = 0; var cr = 0
     var lapSum = 0.0; var lapSquares = 0.0; var lapCount = 0
     for (y in crop.top + 1 until crop.bottom - 1 step 4) for (x in crop.left + 1 until crop.right - 1 step 4) {
@@ -25,7 +25,7 @@ internal fun quality(image: ImageProxy, face: NormRect?, subject: NormRect?): Qu
         val px = when (rotation) { 90 -> 1-v; 180 -> 1-u; 270 -> v; else -> u }
         val py = when (rotation) { 90 -> u; 180 -> 1-v; 270 -> 1-u; else -> v }
         val value = sample(0,x,y)
-        count++; total += value
+        count++; total += value; squares += value.toDouble()*value
         if (value >= 250) high++
         if (value <= 5) low++
         if (inside(px,py,face)) {
@@ -45,5 +45,6 @@ internal fun quality(image: ImageProxy, face: NormRect?, subject: NormRect?): Qu
         low.toFloat()/count.coerceAtLeast(1))
     val avgLap = lapSum / lapCount.coerceAtLeast(1)
     val sharpness = (lapSquares/lapCount.coerceAtLeast(1) - avgLap*avgLap).coerceAtLeast(0.0)
-    return Quality(luma, ChromaStats(mean(cb,faceCount), mean(cr,faceCount)), sharpness.toFloat())
+    val contrast = kotlin.math.sqrt((squares/count.coerceAtLeast(1)/(255.0*255) - global*global).coerceAtLeast(0.0))
+    return Quality(luma, ChromaStats(mean(cb,faceCount), mean(cr,faceCount)), sharpness.toFloat(),contrast.toFloat())
 }
