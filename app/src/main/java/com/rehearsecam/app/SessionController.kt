@@ -44,17 +44,37 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         private set
     private val frames = mutableListOf<FrameObs>()
 
-    fun select(profile: Profile) { if (state == IDLE) this.profile = profile }
+    var language by mutableStateOf(Lang.EN)
+    var script by mutableStateOf("")
+    var spec by mutableStateOf(defaultSpec(profile))
+        private set
+    private var device: DeviceProfile? = null
+    private var reviewedFrames: List<FrameObs> = emptyList()
+    var latest: FrameObs? = null
+        private set
+    fun crops(aspect: Aspect, width: Int, height: Int) = engine.solveReframe(reviewedFrames, aspect, width, height)
+    private fun defaultSpec(p: Profile) = ShotSpec(p, emptyList(), emptyMap(), p == Profile.DANCE, silentDuringTake = p == Profile.DANCE)
+    fun changeSpec(value: ShotSpec) {
+        if (state !in listOf(IDLE, PREFLIGHT, SETUP)) return
+        spec = value
+        profile = value.profile
+        device?.let { configure(it, true) }
+    }
+
+    fun select(profile: Profile) { if (state == IDLE) changeSpec(defaultSpec(profile)) }
     fun parse(text: String) = engine.parseCommand(text)
 
-    fun configure(device: DeviceProfile) {
-        val spec = ShotSpec(profile, emptyList(), emptyMap(), profile == Profile.DANCE, silentDuringTake = profile == Profile.DANCE)
-        engine.configure(spec, device, Lang.EN)
+    fun configure(device: DeviceProfile, force: Boolean = false) {
+        if (!force && this.device == device) return
+        this.device = device
+        engine.configure(spec, device, language)
         val sessionId = id
         archive?.submit { open(sessionId, spec, device) }
     }
 
     fun observe(frame: FrameObs) {
+        if (device == null) return
+        latest = frame
         val result = engine.onFrame(frame, state)
         decision = result
         result.utterances.firstOrNull()?.let { prompt = it.text }
@@ -91,7 +111,8 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
             }
             CAPTURE -> {
                 closeGap()
-                val reviewed = engine.review(frames)
+                reviewedFrames = frames.toList()
+                val reviewed = engine.review(reviewedFrames)
                 if (!liveSupervision) gaps.add(Issue(0,takeTime(),"UNSUPERVISED_CAMERA",null,Priority.INFO))
                 report = if (gaps.isEmpty()) reviewed else reviewed.copy(
                     scores = if (frames.isEmpty()) emptyMap() else reviewed.scores,
@@ -118,6 +139,9 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
     fun finish() {
         archive?.submit { finish() }
         id = java.util.UUID.randomUUID().toString()
+        reviewedFrames = emptyList()
+        latest = null
+        device = null
         media = null
         plan = null
         state = IDLE

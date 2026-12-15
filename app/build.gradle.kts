@@ -31,6 +31,10 @@ kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.J
 dependencies {
     implementation(project(":contracts"))
     implementation(project(":camera"))
+    implementation(project(":engine:api"))
+    implementation(project(":director"))
+    implementation("androidx.media3:media3-transformer:1.5.1")
+    implementation("androidx.media3:media3-effect:1.5.1")
     implementation(project(":perception"))
     implementation(project(":data"))
     implementation(project(":voice"))
