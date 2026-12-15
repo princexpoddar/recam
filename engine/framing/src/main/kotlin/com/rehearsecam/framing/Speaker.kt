@@ -37,6 +37,7 @@ class Speaker(
 
         for (f in candidates) {
             if (f.severity == Priority.GUIDANCE) {
+                if (f.code == FindingCodes.TILT && key(f) in lastSaid) continue
                 val last = lastGuidanceAt
                 if (last != null && tNanos - last < guidanceGapMs * MS) continue
                 lastGuidanceAt = tNanos

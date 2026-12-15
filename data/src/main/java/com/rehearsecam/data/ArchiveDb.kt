@@ -34,6 +34,7 @@ import androidx.room.*
     @Insert fun event(row: Event)
     @Upsert fun photo(row: Photo)
     @Upsert fun report(row: Report)
+    @Query("SELECT * FROM Take WHERE sessionId=:session AND mediaUri IS NOT NULL ORDER BY rowid") fun takes(session: String): List<Take>
     @Query("SELECT * FROM Session ORDER BY createdAt DESC") fun sessions(): List<Session>
     @Query("SELECT mediaUri FROM Take WHERE sessionId=:id AND mediaUri IS NOT NULL UNION ALL SELECT uri FROM Photo WHERE sessionId=:id")
     fun media(id: String): List<String>

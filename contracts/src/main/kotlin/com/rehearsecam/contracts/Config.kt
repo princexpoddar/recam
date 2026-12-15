@@ -32,6 +32,9 @@ data class DeviceProfile(
 )
 
 @Serializable
+enum class LevelMode(val toleranceDegrees: Double) { RELAXED(8.0), STRICT(2.0) }
+
+@Serializable
 data class ShotSpec(
     val profile: Profile,
     val mustVisible: List<String>,
@@ -41,4 +44,5 @@ data class ShotSpec(
     val durationS: Int? = null,
     val preset: String? = null,
     val silentDuringTake: Boolean = false,
+    val levelMode: LevelMode = LevelMode.STRICT, // Legacy sessions retain their original grading.
 )

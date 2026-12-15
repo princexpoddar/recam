@@ -62,7 +62,7 @@ class DeviceCaptureTest {
             fun centredPose() = ui.runOnUiThread {
                 val frame = requireNotNull(controller.latest)
                 val pose = List(33) { i -> com.rehearsecam.contracts.Lm(.45f + (i % 2)*.1f,.32f+i*.011f) }
-                controller.observe(frame.copy(tNanos = frame.tNanos + 1, pose = pose))
+                for (i in 0..30) controller.observe(frame.copy(tNanos = frame.tNanos - (30-i)*100_000_000L, pose = pose))
             }
             centredPose()
             action("Plan framing")

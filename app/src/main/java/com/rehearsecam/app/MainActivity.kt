@@ -43,6 +43,11 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val director = remember(context) { com.rehearsecam.director.LocalDirector(context.applicationContext) }
     DisposableEffect(director) { director.prepare(); onDispose { director.close() } }
+    val preferences = remember { context.getSharedPreferences("camera-guidance", android.content.Context.MODE_PRIVATE) }
+    LaunchedEffect(session) {
+        session.setLevelMode(if (preferences.getBoolean("strict-level", false)) com.rehearsecam.contracts.LevelMode.STRICT
+            else com.rehearsecam.contracts.LevelMode.RELAXED)
+    }
     val stage = session.state
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val controls = rememberCameraControls(stage !in listOf(IDLE, REVIEW), session)
@@ -73,6 +78,17 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
                     }
                 }
             } else Text(session.profile.name.lowercase().replaceFirstChar { it.uppercase() })
+            if (stage in listOf(IDLE, PREFLIGHT, SETUP)) {
+                Text("Camera level")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.rehearsecam.contracts.LevelMode.entries.forEach { mode ->
+                        FilterChip(session.spec.levelMode == mode, onClick = {
+                            session.setLevelMode(mode)
+                            preferences.edit().putBoolean("strict-level", mode == com.rehearsecam.contracts.LevelMode.STRICT).apply()
+                        }, label = { Text("${mode.name.lowercase().replaceFirstChar { it.uppercase() }} · ±${mode.toleranceDegrees.toInt()}°") })
+                    }
+                }
+            }
             if (session.profile == Profile.TALK && stage in listOf(IDLE, SETUP))
                 OutlinedTextField(session.script, { session.script = it }, label = { Text("Teleprompter script") })
             if (session.prompt.isNotBlank()) Text(session.prompt)

@@ -152,7 +152,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
     val hold = remember(perception) { com.rehearsecam.voice.GestureHold() }
     LaunchedEffect(perception, voice) {
         perception.frames.collect { frame ->
-            if (session.state == SessionState.PREFLIGHT) preflight.update(frame,perception.contrast)
+            if (session.state == SessionState.PREFLIGHT) preflight.update(frame,perception.contrast,session.spec.levelMode)
             observation = frame
             session.observe(frame)
             val quietTake = session.state == SessionState.CAPTURE && session.spec.silentDuringTake
@@ -160,7 +160,8 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
             val decision = session.decision
             decision?.camera?.forEach { commands.trySend(it) }
             when (hold.update(frame.hands, frame.tNanos)) {
-                Gesture.THUMB_UP -> dispatch(Command.Start,session,controls,scope)
+                Gesture.THUMB_UP -> if (session.state == SessionState.SETUP && !controls.busy) session.advance()
+                    else dispatch(Command.Start,session,controls,scope)
                 Gesture.OPEN_PALM -> dispatch(Command.Stop,session,controls,scope)
                 Gesture.VICTORY -> dispatch(Command.Photos(1),session,controls,scope)
                 Gesture.CLOSED_FIST -> if (session.state != SessionState.CAPTURE && !controls.busy) session.finish()

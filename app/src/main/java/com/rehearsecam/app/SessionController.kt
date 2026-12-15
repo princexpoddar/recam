@@ -16,6 +16,7 @@ import javax.inject.Inject
 class SessionController @Inject constructor(private val engine: Engine, val archive: ArchiveQueue? = null) : ViewModel() {
     private var id = java.util.UUID.randomUUID().toString()
     private var recordingStart = 0L
+    private var captureStartedNs = 0L
     var recordedMs by mutableLongStateOf(0)
         private set
     fun videoProgress(ms: Long, bytes: Long) {
@@ -77,14 +78,23 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         regionToMark = null
     }
     fun cancelRegion() { regionToMark = null }
+    private var decisionPromptCode: String? = null
     var latest: FrameObs? = null
         private set
     fun crops(aspect: Aspect, width: Int, height: Int) = engine.solveReframe(reviewedFrames, aspect, width, height)
-    private fun defaultSpec(p: Profile) = ShotSpec(p, emptyList(), emptyMap(), p == Profile.DANCE, silentDuringTake = p == Profile.DANCE)
+    private fun defaultSpec(p: Profile) = ShotSpec(p, emptyList(), emptyMap(), p == Profile.DANCE,
+        silentDuringTake = p == Profile.DANCE, levelMode = LevelMode.RELAXED)
     fun changeSpec(value: ShotSpec) {
         if (state !in listOf(IDLE, PREFLIGHT, SETUP)) return
-        spec = value
+        spec = value.copy(levelMode = spec.levelMode)
         profile = value.profile
+        device?.let { configure(it, true) }
+    }
+
+    fun setLevelMode(mode: LevelMode) {
+        if (mode == spec.levelMode || state !in listOf(IDLE, PREFLIGHT, SETUP)) return
+        spec = spec.copy(levelMode = mode)
+        prompt = ""
         device?.let { configure(it, true) }
     }
 
@@ -105,8 +115,10 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         latest = frame
         val result = engine.onFrame(frame, state)
         decision = result
-        result.utterances.firstOrNull()?.let { prompt = it.text }
-        archive?.submit { frame(frame, result) }
+        if (decisionPromptCode == "TILT" && result.findings.none { it.code == "TILT" }) prompt = ""
+        result.utterances.firstOrNull()?.let { prompt = it.text; decisionPromptCode = it.findingCode }
+        val captureNs = if (state == CAPTURE) (System.nanoTime() - captureStartedNs).coerceAtLeast(0L) else null
+        archive?.submit { frame(frame, result, captureNs) }
         if (state == REHEARSAL || state == CAPTURE) frames.add(frame)
     }
 
@@ -123,6 +135,10 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
             SETUP -> { plan = null; regionToMark = null; REHEARSAL }
             REHEARSAL -> {
                 val previous = plan
+                if (previous != null && !hasVerificationWindow(frames)) {
+                    prompt = "Repeat your widest movement in view for three continuous seconds."
+                    return
+                }
                 val result = if (previous != null) engine.verify(frames) else null
                 val next = result?.retryPlan ?: previous ?: engine.planFraming(frames, engine.calibrate(frames))
                 val verified = result?.ok == true
@@ -134,7 +150,8 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
             ARMED -> {
                 prompt = ""
                 recordedMs = 0
-                recordingStart = System.nanoTime() / 1_000_000
+                captureStartedNs = System.nanoTime()
+                recordingStart = captureStartedNs / 1_000_000
                 gaps.clear(); gapStart = if (paused) 0L else null
                 archive?.submit { beginTake() }
                 CAPTURE
@@ -151,7 +168,13 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
                     presetPassed = null, recommendation = "Review the unsupervised interval before using this take.")
                 REVIEW
             }
-            REVIEW -> ARMED
+            REVIEW -> {
+                plan = null
+                prompt = ""
+                audioSummary = ""
+                device?.let { configure(it, true) }
+                SETUP
+            }
         }
         frames.clear()
     }

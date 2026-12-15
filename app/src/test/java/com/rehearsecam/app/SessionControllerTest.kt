@@ -1,13 +1,28 @@
 package com.rehearsecam.app
 
 import com.rehearsecam.contracts.SessionState.*
+import com.rehearsecam.contracts.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class SessionControllerTest {
+    private val device = DeviceProfile(1f, 3f, 4f, 5f, 640, .3f, -3, 3, emptySet(), false)
+    private fun frame(i: Int) = FrameObs(i*100_000_000L, 1f, false, listOf(Lm(.5f,.5f)), null, emptyList(),
+        null, LumaStats(.5f,null,.5f,null,null,0f,0f), ChromaStats(null,null), 10f, ImuObs(0f,0f,0f,false), null)
+    private fun advance(session: SessionController) {
+        if (session.state == REHEARSAL && session.plan != null) (0..30).forEach { session.observe(frame(it)) }
+        session.advance()
+    }
+    @Test fun verificationRejectsOnePoseAndTrackingGaps() {
+        assertFalse(hasVerificationWindow(listOf(frame(0))))
+        assertFalse(hasVerificationWindow((0..30).filterNot { it in 10..20 }.map(::frame)))
+        assertTrue(hasVerificationWindow((0..30).map(::frame)))
+    }
+
     @Test fun limitedCameraKeepsAnUnsupervisedTakeReviewable() {
         val session = SessionController(FakeEngine())
-        repeat(5) { session.advance() }
+        session.configure(device)
+        repeat(5) { advance(session) }
         assertEquals(ARMED, session.state)
         session.startTake(false)
         session.advance()
@@ -18,8 +33,9 @@ class SessionControllerTest {
 
     @Test fun fullSessionAndSecondTake() {
         val session = SessionController(FakeEngine())
-        for (expected in listOf(PREFLIGHT, SETUP, REHEARSAL, REHEARSAL, ARMED, CAPTURE, REVIEW, ARMED, CAPTURE, REVIEW)) {
-            session.advance()
+        session.configure(device)
+        for (expected in listOf(PREFLIGHT, SETUP, REHEARSAL, REHEARSAL, ARMED, CAPTURE, REVIEW, SETUP, REHEARSAL, REHEARSAL, ARMED, CAPTURE, REVIEW)) {
+            advance(session)
             assertEquals(expected, session.state)
         }
         assertNotNull(session.report)
