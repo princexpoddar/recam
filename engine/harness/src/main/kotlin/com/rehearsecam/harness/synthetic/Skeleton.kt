@@ -34,6 +34,13 @@ data class BodyPose(
     val rootX: Double = 0.0,
     /** Vertical lift of the whole body in metres (jumps). */
     val rootLift: Double = 0.0,
+    /**
+     * Upper-body turn about the vertical axis in degrees (shoulders, arms and head; the hips stay square).
+     * Positive brings the subject's left shoulder toward the camera.
+     */
+    val shoulderYawDeg: Double = 0.0,
+    /** Head pitch about the neck in degrees; positive tucks the chin down. */
+    val headPitchDeg: Double = 0.0,
 )
 
 /** Body proportions for a person of [heightM]; segment lengths scale with height. */
@@ -71,8 +78,11 @@ object Bp {
     const val COUNT = 33
 }
 
-/** World-space joints of one frame, plus the 21-point hand skeletons (index 0 = subject's left hand). */
-class Joints(val body: Array<V>, val hands: List<Array<V>>, val root: V)
+/**
+ * World-space joints of one frame, plus the 21-point hand skeletons (index 0 = subject's left hand).
+ * [depth] is each body joint's distance in metres from the hip plane, negative toward the camera (MediaPipe's z).
+ */
+class Joints(val body: Array<V>, val hands: List<Array<V>>, val root: V, val depth: DoubleArray = DoubleArray(body.size))
 
 /**
  * Computes all 33 BlazePose joints in metres for [pose]. The subject faces the camera, so the subject's
@@ -124,7 +134,32 @@ fun worldJoints(b: Body, pose: BodyPose): Joints {
         j[if (isLeft) Bp.LEFT_HEEL else Bp.RIGHT_HEEL] = ankle + V(0.0, -0.06 * k)
         j[if (isLeft) Bp.LEFT_FOOT_INDEX else Bp.RIGHT_FOOT_INDEX] = ankle + V(side * 0.06 * k, -0.07 * k)
     }
-    return Joints(j, hands, root)
+    val depth = DoubleArray(Bp.COUNT)
+    if (pose.headPitchDeg != 0.0) {
+        // Rotate the face (0–10) about the neck in the vertical plane: up' = up·cos φ − fwd·sin φ, fwd' = up·sin φ + fwd·cos φ.
+        val phi = pose.headPitchDeg * PI / 180.0
+        val neck = root + V(0.0, b.torso)
+        for (i in 0..Bp.MOUTH_RIGHT) {
+            val up = j[i].y - neck.y
+            val fwd = -depth[i]
+            j[i] = V(j[i].x, neck.y + up * cos(phi) - fwd * sin(phi))
+            depth[i] = -(up * sin(phi) + fwd * cos(phi))
+        }
+    }
+    if (pose.shoulderYawDeg != 0.0) {
+        // Turn the upper body (0–22 and the hands) about the vertical axis through the hip centre.
+        val psi = pose.shoulderYawDeg * PI / 180.0
+        fun turn(p: V, d: Double): Pair<V, Double> {
+            val dx = p.x - root.x
+            val fwd = -d
+            return V(root.x + dx * cos(psi) - fwd * sin(psi), p.y) to -(dx * sin(psi) + fwd * cos(psi))
+        }
+        for (i in 0..Bp.RIGHT_THUMB) {
+            val (p, d) = turn(j[i], depth[i]); j[i] = p; depth[i] = d
+        }
+        for (h in hands) for (i in h.indices) h[i] = turn(h[i], 0.0).first
+    }
+    return Joints(j, hands, root, depth)
 }
 
 /** MediaPipe 21-point hand: 0 wrist, 1-4 thumb, 5-8 index, 9-12 middle, 13-16 ring, 17-20 pinky. */

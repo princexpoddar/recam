@@ -126,6 +126,16 @@ object Scenarios {
         ) { FrameSpec(BodyPose(), scene = Scene.WARM_CAST) },
 
         Scenario(
+            "shoulder_turned", "Travel portrait: upper body turned 45° (left shoulder toward the camera), hips square.",
+            Profile.TRAVEL, 5.0,
+        ) { FrameSpec(BodyPose(shoulderYawDeg = 45.0)) },
+
+        Scenario(
+            "chin_down", "Travel portrait: standing square with the chin tucked down 25°.",
+            Profile.TRAVEL, 5.0,
+        ) { FrameSpec(BodyPose(headPitchDeg = 25.0)) },
+
+        Scenario(
             "audio_silence", "Talking head whose microphone goes silent (−60 dBFS) from 2.0 s.",
             Profile.TALK, 8.0,
         ) { t ->

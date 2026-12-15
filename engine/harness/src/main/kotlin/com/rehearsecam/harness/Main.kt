@@ -11,6 +11,7 @@ import com.rehearsecam.engine.DefaultEngine
 import com.rehearsecam.harness.eval.Ablation
 import com.rehearsecam.harness.eval.Metrics
 import com.rehearsecam.harness.eval.SessionLabels
+import com.rehearsecam.harness.synthetic.PoseTemplates
 import com.rehearsecam.harness.synthetic.Scenarios
 import com.rehearsecam.harness.synthetic.SyntheticGenerator
 import java.io.File
@@ -26,6 +27,7 @@ private const val USAGE = """RehearseCam replay harness
   metrics <dir>                     Print the Table 11 metrics for the labelled sessions in <dir>
   ablate [outDir]                   Run the B0/B1/A1/A2/Full ablation on synthetic movement takes;
                                     with outDir, also write each take and its labels there
+  templates                         Regenerate the pose template resource of :engine:compose
 
 Options:
   --profile DANCE|SIGN|TALK|TRAVEL|COOKING|PRODUCT   (default: the scenario's profile, else DANCE)
@@ -44,6 +46,7 @@ fun runCli(args: List<String>, out: PrintStream): Int = when {
     args[0] == "generate" -> { generate(File(args.getOrElse(1) { "fixtures" }), out); 0 }
     args[0] == "replay" -> replayCommand(args.drop(1), out)
     args[0] == "metrics" -> metricsCommand(args.getOrNull(1), out)
+    args[0] == "templates" -> { val f = PoseTemplates.write(File("..")); out.println("Wrote ${f.path}"); 0 }
     args[0] == "ablate" -> { ablate(args.getOrNull(1)?.let(::File), out); 0 }
     args[0].endsWith(".jsonl") -> replayCommand(args, out)
     else -> { out.print(USAGE); 2 }

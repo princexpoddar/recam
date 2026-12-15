@@ -189,4 +189,18 @@ class SyntheticGeneratorTest {
         val decisions = replay(engine, frames, SessionState.CAPTURE, PrintStream(ByteArrayOutputStream()))
         assertEquals(frames.size, decisions.size)
     }
+
+    @Test
+    fun poseTemplateResourceMatchesTheGenerator() {
+        val committed = java.io.File("../${com.rehearsecam.harness.synthetic.PoseTemplates.RESOURCE}").readText().replace("\r\n", "\n")
+        assertEquals(com.rehearsecam.harness.synthetic.PoseTemplates.json(), committed, "run: ./gradlew :engine:harness:run --args=templates")
+    }
+
+    @Test
+    fun shoulderYawTurnsTheUpperBodyOnly() {
+        val sc = Scenarios.byName("shoulder_turned")!!
+        val w = SyntheticGenerator().generate(sc).frames[0].poseWorld!!
+        assertTrue(w[11].z < -0.1f && w[12].z > 0.1f, "left shoulder toward the camera")
+        assertEquals(0f, w[23].z); assertEquals(0f, w[24].z)
+    }
 }

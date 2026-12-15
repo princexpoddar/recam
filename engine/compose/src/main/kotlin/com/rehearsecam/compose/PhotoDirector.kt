@@ -33,6 +33,8 @@ class PhotoDirector(
     val smartZoom = SmartZoom(scorer, device, shot.landscape)
     private val shutter = SmartShutter(shutterThresholds)
     private val ranker = BurstRanker(spec, scorer, lang)
+    /** Active when ShotSpec.style names a template of the library (B11). */
+    val coach: PoseCoach? = PoseLibrary.byName(shot.style)?.let { PoseCoach(it) }
 
     private var lastSearch: Long? = null
     private var lastZoom: Long? = null
@@ -45,7 +47,7 @@ class PhotoDirector(
 
     data class Out(val camera: List<CameraCommand>, val findings: List<Finding>, val fire: Boolean, val why: SmartShutter.Why?)
 
-    fun onFrame(model: FrameModel, state: SessionState, poseOk: Boolean? = null): Out {
+    fun onFrame(model: FrameModel, state: SessionState): Out {
         val obs = model.obs
         val t = obs.tNanos
         val camera = ArrayList<CameraCommand>(1)
@@ -69,8 +71,9 @@ class PhotoDirector(
         prev = obs
 
         val shooting = state == SessionState.SETUP || state == SessionState.ARMED
-        val d = if (shooting) shutter.update(model, poseOk, auto = state == SessionState.ARMED) else null
-        return Out(camera, listOfNotNull(shift), d?.fire == true, d?.why)
+        val pose = if (shooting) coach?.update(obs, state) else null
+        val d = if (shooting) shutter.update(model, pose?.ok, auto = state == SessionState.ARMED) else null
+        return Out(camera, listOfNotNull(shift, pose?.correction), d?.fire == true, d?.why)
     }
 
     fun rankBurst(frames: List<BurstFrame>): List<RankedPhoto> = ranker.rank(frames)

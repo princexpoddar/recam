@@ -124,8 +124,8 @@ class SyntheticGenerator(
                 Lm(r4(nx), r4(ny), 0f, visibility(nx, ny, rnd))
             }
             // MediaPipe world landmarks: metres, hip-centred, y pointing down.
-            worldLms = j.body.map { p ->
-                Lm(r3(p.x - j.root.x), r3(-(p.y - j.root.y)), 0f, 1f)
+            worldLms = j.body.mapIndexed { i, p ->
+                Lm(r3(p.x - j.root.x), r3(-(p.y - j.root.y)), r3(j.depth[i]), 1f)
             }
             if (s.withHands) hands = hands(j, cam, imageRoll, spec.gesture, rnd)
             face = face(j, s.body, cam, imageRoll)

@@ -55,9 +55,12 @@ object Templates {
             C.LOW_LIGHT -> "It is too dark here. Find more light."
             C.POSE -> when (p["joint"]) {
                 "shoulders" -> "Turn your shoulders a little toward the camera."
+                "shoulders_away" -> "Turn your shoulders a little to the side."
                 "chin" -> "Lift your chin a little."
+                "chin_down" -> "Lower your chin a little."
                 "weight" -> "Shift your weight to your back foot."
                 "arms" -> "Relax your arms."
+                "arms_up" -> "Raise your arms."
                 else -> "Adjust your pose slightly."
             }
             C.READY -> "Perfect. Hold your position."
@@ -157,9 +160,12 @@ object Templates {
             C.LOW_LIGHT -> "यहाँ बहुत अँधेरा है। ज़्यादा रोशनी में जाइए।"
             C.POSE -> when (p["joint"]) {
                 "shoulders" -> "कंधे थोड़ा कैमरे की ओर घुमाइए।"
+                "shoulders_away" -> "कंधे थोड़ा एक तरफ़ घुमाइए।"
                 "chin" -> "ठुड्डी थोड़ा ऊपर कीजिए।"
+                "chin_down" -> "ठुड्डी थोड़ा नीचे कीजिए।"
                 "weight" -> "वज़न पिछले पैर पर डालिए।"
                 "arms" -> "बाँहें ढीली छोड़िए।"
+                "arms_up" -> "बाँहें ऊपर उठाइए।"
                 else -> "मुद्रा थोड़ा बदलिए।"
             }
             C.READY -> "बिल्कुल सही, ऐसे ही रहिए।"
