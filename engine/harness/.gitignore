@@ -1,0 +1,4 @@
+# Generated synthetic fixtures (./gradlew :engine:harness:generateFixtures). Real phone sessions go in fixtures/real/ and are kept.
+fixtures/*.jsonl
+fixtures/*.labels.json
+fixtures/ablation/
