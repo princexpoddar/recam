@@ -15,8 +15,8 @@ guides you by voice while you record and reviews the take when you stop. Everyth
 [![Tests](https://img.shields.io/badge/tests-219%20passing-16A34A)](#testing)
 [![License: MIT](https://img.shields.io/badge/license-MIT-71717A)](LICENSE)
 
-**[Website](https://princexpoddar.github.io/recam/)** ·
-**[Download APK](https://github.com/princexpoddar/recam/releases/latest)** ·
+**[Website](https://princexpoddar.github.io/solake/)** ·
+**[Download APK](https://github.com/princexpoddar/solake/releases/latest)** ·
 **[How it works](#how-it-works)** ·
 **[Results](#results)**
 
@@ -214,7 +214,7 @@ large as the baselines.
 ## Project structure
 
 ```
-recam/
+solake/
 ├── app/                 Android app: Compose UI, session flow, review and archive screens
 ├── camera/              CameraX control and a per-device capability probe
 ├── perception/          On-device perception: MediaPipe models, image metrics, sensors, audio
@@ -246,11 +246,11 @@ first build downloads the MediaPipe and YAMNet models (about 22 MB) and checks t
 **Windows (PowerShell):**
 
 ```powershell
-git clone https://github.com/princexpoddar/recam.git
+git clone https://github.com/princexpoddar/solake.git
 ```
 
 ```powershell
-cd recam
+cd solake
 ```
 
 ```powershell
