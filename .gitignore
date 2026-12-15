@@ -26,3 +26,6 @@ Thumbs.db
 *.task
 *.litertlm
 *.bin
+
+# Demo video project (Remotion), kept locally only
+video/
