@@ -68,7 +68,7 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
                     profile = readProfile(camera.cameraInfo, selector, extensions, profile.analysisWidthPx)
                     capabilitiesChanged()
                 } catch (e: java.util.concurrent.ExecutionException) {
-                    android.util.Log.i("RehearseCam", "Vendor camera extensions unavailable", e)
+                    android.util.Log.i("Solake", "Vendor camera extensions unavailable", e)
                 }
             }
         }, main)
@@ -289,9 +289,9 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
     fun stop() { recording?.stop() }
 
     private fun values(folder: String, ext: String, mime: String) = ContentValues().apply {
-        put(MediaStore.MediaColumns.DISPLAY_NAME, "RehearseCam-${UUID.randomUUID()}.$ext")
+        put(MediaStore.MediaColumns.DISPLAY_NAME, "Solake-${UUID.randomUUID()}.$ext")
         put(MediaStore.MediaColumns.MIME_TYPE, mime)
-        put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/RehearseCam")
+        put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/Solake")
     }
 
     override fun close() {

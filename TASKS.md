@@ -1,6 +1,6 @@
-# RehearseCam: two-person parallel task split
+# Solake: two-person parallel task split
 
-Source of truth: `RehearseCam Technical Report.pdf` (v2.0). Section numbers below (§) refer to it.
+Source of truth: `Solake Technical Report.pdf` (v2.0). Section numbers below (§) refer to it.
 
 The work is split into two **tracks** that never edit the same files:
 
@@ -166,7 +166,7 @@ interface Engine {
 **Branch:** `track-a-device`.
 **Never imports** any `:engine:*` module until the integration step. Uses its own `FakeEngine` in `app/` instead.
 
-> **Prompt to give your agent:** "You are building Track A of RehearseCam (read TASKS.md and the technical report PDF). Only create or edit files under app/, camera/, perception/, voice/, director/, data/, export/ and notes/A.md. Treat contracts/ as read-only. Do not depend on any :engine module; code against the `Engine` interface using the FakeEngine in app/. Work through tasks A1 onward in order, committing after each one to branch track-a-device."
+> **Prompt to give your agent:** "You are building Track A of Solake (read TASKS.md and the technical report PDF). Only create or edit files under app/, camera/, perception/, voice/, director/, data/, export/ and notes/A.md. Treat contracts/ as read-only. Do not depend on any :engine module; code against the `Engine` interface using the FakeEngine in app/. Work through tasks A1 onward in order, committing after each one to branch track-a-device."
 
 | ID | Pri | Task | Report § | Done when |
 |---|---|---|---|---|
@@ -193,7 +193,7 @@ interface Engine {
 **Branch:** `track-b-engine`.
 **Pure Kotlin/JVM only:** no Android imports anywhere in `engine/`. Every task is proven with JVM unit tests on a laptop.
 
-> **Prompt to give your agent:** "You are building Track B of RehearseCam (read TASKS.md and the technical report PDF). Only create or edit files under engine/ and notes/B.md. Treat contracts/ as read-only. Pure Kotlin/JVM: no Android dependencies. Implement `DefaultEngine : Engine` in :engine:api. Test everything with JUnit using synthetic FrameObs fixtures you generate in :engine:harness. Work through tasks B1 onward in order, committing after each one to branch track-b-engine."
+> **Prompt to give your agent:** "You are building Track B of Solake (read TASKS.md and the technical report PDF). Only create or edit files under engine/ and notes/B.md. Treat contracts/ as read-only. Pure Kotlin/JVM: no Android dependencies. Implement `DefaultEngine : Engine` in :engine:api. Test everything with JUnit using synthetic FrameObs fixtures you generate in :engine:harness. Work through tasks B1 onward in order, committing after each one to branch track-b-engine."
 
 | ID | Pri | Task | Report § | Done when |
 |---|---|---|---|---|

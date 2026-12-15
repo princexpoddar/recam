@@ -24,7 +24,7 @@ internal fun thermalPolicy(context: Context, showProfiler: Boolean): ThermalPoli
         while (true) {
             if (Build.VERSION.SDK_INT >= 30) headroom = pm.getThermalHeadroom(0).takeIf { it.isFinite() }
             battery = systemChecks(context).battery
-            android.util.Log.i("RehearseCamMetrics","thermal=$level battery=$battery headroom=$headroom")
+            android.util.Log.i("SolakeMetrics","thermal=$level battery=$battery headroom=$headroom")
             delay(10_000)
         }
     }

@@ -27,7 +27,7 @@ class VoiceOutput(context: Context, private val torch: (Boolean) -> Unit) : Auto
     init {
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) { handler.post {
-                if (!closed && id == generation.toString()) android.util.Log.i("RehearseCamMetrics",
+                if (!closed && id == generation.toString()) android.util.Log.i("SolakeMetrics",
                     "instruction_latency_ms=${SystemClock.elapsedRealtime()-speakingSince}")
             } }
             override fun onDone(id: String?) = complete(id)

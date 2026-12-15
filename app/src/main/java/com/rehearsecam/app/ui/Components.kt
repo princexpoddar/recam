@@ -56,7 +56,7 @@ internal fun AppHeader(trailing: @Composable RowScope.() -> Unit = {}) {
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         LogoMark()
         Column(Modifier.weight(1f)) {
-            Text("RehearseCam", style = MaterialTheme.typography.titleMedium, color = Tokens.fg,
+            Text("Solake", style = MaterialTheme.typography.titleMedium, color = Tokens.fg,
                 modifier = Modifier.semantics { heading() })
             Text("Guided camera", style = MaterialTheme.typography.bodySmall, color = Tokens.mutedFg)
         }

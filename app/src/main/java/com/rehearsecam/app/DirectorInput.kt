@@ -44,7 +44,7 @@ internal suspend fun runDirector(context: Context, text: String, director: Local
     request.label?.let(requestedRegions::add)
     for (action in actions) {
         if (session.state != stage || controls.camera !== device) return
-        android.util.Log.i("RehearseCamMetrics","director_action=${action.javaClass.simpleName}")
+        android.util.Log.i("SolakeMetrics","director_action=${action.javaClass.simpleName}")
         when (action) {
             is Action.Spec -> {
                 session.changeSpec(respectRequest(action.value))
@@ -55,7 +55,7 @@ internal suspend fun runDirector(context: Context, text: String, director: Local
             is Action.Run -> dispatch(action.command,session,controls,scope)
             is Action.Export -> if (source != null) session.report?.let {
                 exportTake(context,source,it,action.aspect,session::crops)
-                controls.message="Saved to Movies/RehearseCam/Exports"
+                controls.message="Saved to Movies/Solake/Exports"
             }
             is Action.Rehearse -> {
                 session.advance()

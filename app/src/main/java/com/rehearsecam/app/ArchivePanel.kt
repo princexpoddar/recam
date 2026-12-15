@@ -79,7 +79,7 @@ internal fun ArchivePanel(storage: ArchiveQueue, rank: (List<com.rehearsecam.con
                 }
             }
             Row {
-                GhostButton("Export JSONL", { selected = row.id; save.launch("RehearseCam-${row.id}.jsonl") },
+                GhostButton("Export JSONL", { selected = row.id; save.launch("Solake-${row.id}.jsonl") },
                     icon = androidx.compose.material.icons.Icons.Outlined.FileDownload, inline = true)
                 Spacer(Modifier.weight(1f))
                 GhostButton("Delete session", { storage.submit { delete(row.id) }; storage.refresh(rank) },

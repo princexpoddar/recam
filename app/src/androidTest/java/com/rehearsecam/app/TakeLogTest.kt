@@ -33,7 +33,7 @@ class TakeLogTest {
                         ContentValues().apply {
                             put(MediaStore.MediaColumns.DISPLAY_NAME,"take-log-$id-$index.mp4")
                             put(MediaStore.MediaColumns.MIME_TYPE,"video/mp4")
-                            put(MediaStore.MediaColumns.RELATIVE_PATH,"Movies/RehearseCam/")
+                            put(MediaStore.MediaColumns.RELATIVE_PATH,"Movies/Solake/")
                         }))
                     archive.endTake(uri,report,4000)
                 }

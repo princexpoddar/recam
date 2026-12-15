@@ -18,7 +18,7 @@ import java.io.File
 import java.io.PrintStream
 import kotlin.system.exitProcess
 
-private const val USAGE = """RehearseCam replay harness
+private const val USAGE = """Solake replay harness
 
   generate [outDir]                 Write every synthetic scenario to <outDir>/<name>.jsonl (default: fixtures),
                                     with ground-truth labels in <name>.labels.json

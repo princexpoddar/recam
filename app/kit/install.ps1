@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Apk = (Join-Path $PSScriptRoot 'RehearseCam.apk'),
+    [string]$Apk = (Join-Path $PSScriptRoot 'Solake.apk'),
     [string]$Model,
     [string]$Serial,
     [string]$Adb = 'adb'

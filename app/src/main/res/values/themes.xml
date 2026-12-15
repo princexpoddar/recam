@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- The SABER ground from the first frame, so launch does not flash before Compose draws. -->
-    <style name="Theme.RehearseCam" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.Solake" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/background</item>
         <item name="android:colorBackground">@color/background</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

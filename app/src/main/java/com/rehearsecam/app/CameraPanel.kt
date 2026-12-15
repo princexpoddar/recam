@@ -52,7 +52,7 @@ internal class CameraControls(private val scope: kotlinx.coroutines.CoroutineSco
                 if (camera !== device || session.state != SessionState.ARMED) { busy = false; return@launch }
                 device.start(onStarted = {
                     session.startTake(device.supervisesVideo)
-                    android.util.Log.i("RehearseCamMetrics","setup_ms=${session.setupMs}")
+                    android.util.Log.i("SolakeMetrics","setup_ms=${session.setupMs}")
                     busy = false
                 }, onProgress = session::videoProgress, onFinish = { uri, error ->
                 busy = false
@@ -105,7 +105,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
         GlassCard {
             IconTile(androidx.compose.material.icons.Icons.Outlined.Videocam)
             Text("Camera access", style = MaterialTheme.typography.titleMedium, color = Tokens.fg)
-            Lede("RehearseCam watches the preview on this phone to frame and guide the shot. Nothing leaves the device.")
+            Lede("Solake watches the preview on this phone to frame and guide the shot. Nothing leaves the device.")
             PrimaryButton("Allow camera and microphone",
                 { request.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) })
         }
@@ -177,7 +177,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
             val span = frame.tNanos-firstNs
             if (span >= 2_000_000_000L) {
                 observationHz = intervals*1_000_000_000f/span
-                android.util.Log.i("RehearseCamMetrics","stage=${session.state} observations_hz=$observationHz thermal=${perception.thermal}")
+                android.util.Log.i("SolakeMetrics","stage=${session.state} observations_hz=$observationHz thermal=${perception.thermal}")
                 firstNs = frame.tNanos
                 intervals = 0
             }
@@ -247,7 +247,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
             controls.camera = device
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
-            android.util.Log.w("RehearseCam","Camera open failed",e)
+            android.util.Log.w("Solake","Camera open failed",e)
             controls.message = e.message ?: "Camera unavailable"
         }
     }

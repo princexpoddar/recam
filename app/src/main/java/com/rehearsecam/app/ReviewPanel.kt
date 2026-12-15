@@ -92,7 +92,7 @@ internal fun ReviewPanel(session: SessionController, report: TakeReport, summari
     }
 
     if (uri != null) GlassCard {
-        SectionHeader("Export", "Reframed by RehearseCam")
+        SectionHeader("Export", "Reframed by Solake")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Aspect.entries.forEach { aspect ->
                 OutlineButton(if (aspect == Aspect.LANDSCAPE_16_9) "Export 16:9" else "Export 9:16", {
@@ -101,7 +101,7 @@ internal fun ReviewPanel(session: SessionController, report: TakeReport, summari
                     scope.launch {
                         try {
                             exportTake(context,uri,report,aspect,session::crops)
-                            status = "Saved to Movies/RehearseCam/Exports"
+                            status = "Saved to Movies/Solake/Exports"
                         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                         catch (e: Exception) { status = e.message ?: "Export failed" }
                         finally { exporting = false }

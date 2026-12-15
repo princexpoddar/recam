@@ -168,7 +168,7 @@ internal fun HomeContent(session: SessionController, directorStatus: String, set
     GlassCard(padding = 20.dp, spacing = 10.dp) {
         Badge("On-device and offline")
         Text("What are you filming?", style = MaterialTheme.typography.headlineMedium, color = Tokens.fg)
-        Lede("Pick a shot. RehearseCam frames it with you, guides every take and reviews it when you stop.")
+        Lede("Pick a shot. Solake frames it with you, guides every take and reviews it when you stop.")
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionHeader("Shot profile", "${Profile.entries.size} options")

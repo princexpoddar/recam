@@ -81,7 +81,7 @@ class LocalDirector(context: Context) : AutoCloseable {
                         if (result.isActive) result.resume(reply)
                     } catch (e: Exception) { if (result.isActive) result.resume(null) }
                     finally {
-                        android.util.Log.i("RehearseCamMetrics","director_turn_ms=${SystemClock.elapsedRealtime()-now}")
+                        android.util.Log.i("SolakeMetrics","director_turn_ms=${SystemClock.elapsedRealtime()-now}")
                         conversation=null
                         busy.set(false)
                     }

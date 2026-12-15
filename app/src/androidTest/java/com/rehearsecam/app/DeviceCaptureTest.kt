@@ -38,7 +38,7 @@ class DeviceCaptureTest {
     }
     private fun demoShot(name: String) {
         val folder = demoFolder() ?: return
-        ui.onNodeWithText("RehearseCam").performScrollTo()
+        ui.onNodeWithText("Solake").performScrollTo()
         val image = ui.onRoot().captureToImage().asAndroidBitmap()
         File(folder,"$name.png").outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
     }
@@ -144,7 +144,7 @@ class DeviceCaptureTest {
         val existing = archive.sessions().map { it.id }.toSet()
         val photos = android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         fun count(): Int = context.contentResolver.query(photos,arrayOf("_id"),"relative_path=?",
-            arrayOf("Pictures/RehearseCam/"),null)?.use { it.count } ?: 0
+            arrayOf("Pictures/Solake/"),null)?.use { it.count } ?: 0
         val before = count()
         try {
             action("Strict ±2°")
@@ -183,7 +183,7 @@ class DeviceCaptureTest {
     private fun media(context: android.content.Context): Set<Uri> {
         val base = android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
         return buildSet {
-            context.contentResolver.query(base,arrayOf("_id"),"relative_path=?",arrayOf("Movies/RehearseCam/"),null)?.use {
+            context.contentResolver.query(base,arrayOf("_id"),"relative_path=?",arrayOf("Movies/Solake/"),null)?.use {
                 while (it.moveToNext()) add(android.content.ContentUris.withAppendedId(base,it.getLong(0)))
             }
         }
