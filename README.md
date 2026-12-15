@@ -8,9 +8,9 @@
 
 iQOO Builders Cup · India Edition · **Productivity**
 
-**[Watch the narrated demo · 1:45](https://princexpoddar.github.io/solake/watch.html)** · [Download MP4](https://princexpoddar.github.io/solake/solake-pitch.mp4)
+**[Watch the narrated demo · 1:45](https://princexpoddar.github.io/solake/watch.html)**
 
-[Project write-up](docs/Solake-Writeup.pdf) · [Two-page brief](docs/Solake-Brief.pdf) · [Word](docs/Solake-Brief.docx) · [Pitch PDF](docs/Solake-Pitch.pdf) · [PowerPoint](docs/Solake-Pitch.pptx) · [Latest APK release](https://github.com/princexpoddar/solake/releases/latest) · [Build from source](#build-and-run)
+[Project write-up](docs/Solake-Writeup.pdf) · [Pitch PDF](docs/Solake-Pitch.pdf) · [Latest APK release](https://github.com/princexpoddar/solake/releases/latest)
 
 </div>
 
