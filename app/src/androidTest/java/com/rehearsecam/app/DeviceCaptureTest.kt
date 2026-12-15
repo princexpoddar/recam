@@ -59,15 +59,19 @@ class DeviceCaptureTest {
             val controller = ui.runOnUiThread { androidx.lifecycle.ViewModelProvider(ui.activity)[SessionController::class.java] }
             ui.waitUntil(90_000) { ui.runOnUiThread { controller.latest != null } }
             // The emulator has an empty virtual room. Supply a centred pose for verification only.
-            fun centredPose() = ui.runOnUiThread {
-                val frame = requireNotNull(controller.latest)
-                val pose = List(33) { i -> com.rehearsecam.contracts.Lm(.45f + (i % 2)*.1f,.32f+i*.011f) }
-                for (i in 0..30) controller.observe(frame.copy(tNanos = frame.tNanos - (30-i)*100_000_000L, pose = pose))
+            fun pressWithPose(label: String) {
+                val button = ui.onNode(hasText(label) and hasClickAction() and isEnabled()).performScrollTo()
+                // The empty virtual room keeps producing frames. Inject the fixture and press the real button
+                // in one UI callback so a blank camera frame cannot slip between them.
+                button.performSemanticsAction(SemanticsActions.OnClick) { click ->
+                    val frame = requireNotNull(controller.latest)
+                    val pose = List(33) { i -> com.rehearsecam.contracts.Lm(.45f + (i % 2)*.1f,.32f+i*.011f) }
+                    for (i in 0..30) controller.observe(frame.copy(tNanos = frame.tNanos - (30-i)*100_000_000L, pose = pose))
+                    click()
+                }
             }
-            centredPose()
-            action("Plan framing")
-            centredPose()
-            action("Verify new rehearsal")
+            pressWithPose("Plan framing")
+            pressWithPose("Verify new rehearsal")
             demoShot("04-armed")
             action("Start take")
             ui.waitUntil(60_000) { ui.onAllNodesWithText("Stop take").fetchSemanticsNodes().isNotEmpty() }
