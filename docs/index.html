@@ -21,11 +21,15 @@
     --radius: 18px; --max: 1120px;
     --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     --mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+    --accent: #EA580C; --accent-hover: #C2410C; --on-accent: #FFFFFF;
+    --btn-bg: #FFFFFF; --btn-border: #E4E4E7; --btn-hover-bg: #F4F4F5; --btn-hover-border: #D4D4D8;
     color-scheme: light;
   }
   /* Light by default; dark only when chosen with the toggle in the header. */
   :root[data-theme="dark"] { --bg: #09090B; --card: #141416; --border: #27272A; --muted: #27272A; --fg: #FAFAFA; --muted-fg: #A1A1AA;
-    --brand: #FB923C; --brand-soft: rgba(251, 146, 60, .12); --success: #22C55E; --danger: #EF4444; color-scheme: dark; }
+    --brand: #FB923C; --brand-soft: rgba(251, 146, 60, .12); --success: #22C55E; --danger: #EF4444;
+    --accent: #EA580C; --accent-hover: #F97316; --on-accent: #FFFFFF;
+    --btn-bg: #18181B; --btn-border: #3F3F46; --btn-hover-bg: #232326; --btn-hover-border: #52525B; color-scheme: dark; }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
@@ -41,8 +45,9 @@
   nav a { color: var(--muted-fg); text-decoration: none; font-size: 14px; margin-left: 22px; }
   nav a:hover { color: var(--fg); }
   nav { display: flex; align-items: center; }
-  .theme { margin-left: 18px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--muted-fg); cursor: pointer; padding: 0; }
-  .theme:hover { color: var(--fg); }
+  .theme { margin-left: 18px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--btn-border); background: var(--btn-bg); color: var(--muted-fg); cursor: pointer; padding: 0;
+    transition: background-color .15s, border-color .15s, color .15s; }
+  .theme:hover { color: var(--fg); background: var(--btn-hover-bg); border-color: var(--btn-hover-border); }
   .theme svg { width: 18px; height: 18px; }
   .theme .sun, :root[data-theme="dark"] .theme .moon { display: none; }
   :root[data-theme="dark"] .theme .sun { display: block; }
@@ -50,9 +55,13 @@
 
   .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted-fg); }
   .badge { display: inline-block; padding: 4px 12px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); border: 1px solid color-mix(in srgb, var(--brand) 25%, transparent); font-size: 13px; font-weight: 600; }
-  .btn { display: inline-flex; align-items: center; gap: 8px; height: 48px; padding: 0 22px; border-radius: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--border); background: var(--card); }
-  .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
-  .btn:hover { filter: brightness(1.05); }
+  .btn { display: inline-flex; align-items: center; gap: 8px; height: 48px; padding: 0 22px; border-radius: 12px; font-weight: 600; text-decoration: none;
+    color: var(--fg); border: 1px solid var(--btn-border); background: var(--btn-bg); box-shadow: 0 1px 2px rgba(0, 0, 0, .06);
+    transition: background-color .15s, border-color .15s, transform .15s, box-shadow .15s; }
+  .btn:hover { background: var(--btn-hover-bg); border-color: var(--btn-hover-border); transform: translateY(-1px); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); box-shadow: 0 6px 20px -8px color-mix(in srgb, var(--accent) 70%, transparent); }
+  .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .btn:focus-visible, .theme:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   .hero { padding: 72px 0 32px; text-align: center; }
   .hero h1 { font-size: clamp(36px, 6vw, 64px); line-height: 1.05; letter-spacing: -.03em; margin: 20px auto 18px; max-width: 14ch; }
