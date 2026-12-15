@@ -14,10 +14,16 @@ private val bones = listOf(11 to 12, 11 to 13, 13 to 15, 12 to 14, 14 to 16, 11 
     12 to 24, 23 to 24, 23 to 25, 25 to 27, 27 to 31, 24 to 26, 26 to 28, 28 to 32)
 
 @Composable
-internal fun LandmarkOverlay(obs: FrameObs?) {
+internal fun LandmarkOverlay(obs: FrameObs?, decision: FrameDecision?) {
     if (obs == null) return
     Canvas(Modifier.fillMaxSize()) {
         fun point(x: Float, y: Float) = Offset((if (obs.frontCamera) 1f-x else x)*size.width, y*size.height)
+        fun outline(box: NormRect, color: Color) {
+            val left = if (obs.frontCamera) box.x1 else box.x0
+            drawRect(color,point(left,box.y0),Size((box.x1-box.x0)*size.width,(box.y1-box.y0)*size.height),style = Stroke(3f))
+        }
+        decision?.safeRegion?.let { outline(it,Color.White) }
+        decision?.envelope?.let { outline(it,Color.Magenta) }
         obs.pose?.let { pose ->
             bones.forEach { (a,b) ->
                 val start = pose.getOrNull(a); val end = pose.getOrNull(b)

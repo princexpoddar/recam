@@ -20,7 +20,7 @@ kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.J
 dependencies {
     api(project(":contracts"))
     implementation("androidx.camera:camera-core:1.5.0")
-    implementation("com.google.mediapipe:tasks-vision:0.10.22")
+    implementation("com.google.mediapipe:tasks-vision:0.10.29")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
 }
 

@@ -23,6 +23,8 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         private set
     var decision by mutableStateOf<FrameDecision?>(null)
         private set
+    var plan by mutableStateOf<FramingPlan?>(null)
+        private set
     private val frames = mutableListOf<FrameObs>()
 
     fun select(profile: Profile) { if (state == IDLE) this.profile = profile }
@@ -46,12 +48,15 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         state = when (state) {
             IDLE -> PREFLIGHT
             PREFLIGHT -> SETUP
-            SETUP -> REHEARSAL
+            SETUP -> { plan = null; REHEARSAL }
             REHEARSAL -> {
-                val plan = engine.planFraming(frames, engine.calibrate(frames))
-                val verified = engine.verify(frames).ok
+                val previous = plan
+                val result = if (previous != null) engine.verify(frames) else null
+                val next = result?.retryPlan ?: previous ?: engine.planFraming(frames, engine.calibrate(frames))
+                val verified = result?.ok == true
+                plan = next
                 val envelope = decision?.envelope
-                archive?.submit { plan(plan, envelope, verified) }
+                archive?.submit { plan(next, envelope, verified) }
                 if (verified) ARMED else REHEARSAL
             }
             ARMED -> {
@@ -80,6 +85,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         archive?.submit { finish() }
         id = java.util.UUID.randomUUID().toString()
         media = null
+        plan = null
         state = IDLE
         frames.clear()
         report = null

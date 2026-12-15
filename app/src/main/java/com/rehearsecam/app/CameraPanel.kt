@@ -20,35 +20,45 @@ import com.rehearsecam.contracts.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-internal class CameraControls {
+internal class CameraControls(private val scope: kotlinx.coroutines.CoroutineScope) {
     var camera by mutableStateOf<DeviceCamera?>(null)
     val ready get() = camera != null
     var busy by mutableStateOf(false)
     var preflightOk by mutableStateOf(false)
     var message by mutableStateOf("")
-    var media by mutableStateOf<Uri?>(null)
+    var countdown by mutableStateOf(0)
+    private var countdownJob: kotlinx.coroutines.Job? = null
+    fun cancelCountdown() { countdownJob?.cancel(); countdown = 0 }
     fun start(session: SessionController) {
         val device = camera ?: return
         busy = true
-        try {
-            device.start(onStarted = { session.advance(); busy = false }, onFinish = { uri, error ->
+        countdownJob = scope.launch {
+            try {
+                for (number in 3 downTo 1) { countdown = number; kotlinx.coroutines.delay(1000) }
+                countdown = 0
+                if (camera !== device || session.state != SessionState.ARMED) { busy = false; return@launch }
+                device.start(onStarted = { session.advance(); busy = false }, onFinish = { uri, error ->
                 busy = false
-                media = uri
+
                 message = error ?: "Take saved"
                 if (session.state == SessionState.CAPTURE) {
                     if (uri != null && error == null) session.recorded(uri) else session.finish()
                 }
             })
-        } catch (e: Exception) { busy = false; message = e.message ?: "Cannot record" }
+            } catch (e: CancellationException) { busy = false; throw e }
+            catch (e: Exception) { busy = false; message = e.message ?: "Cannot record" }
+        }
     }
     fun stop() { busy = true; camera?.stop() }
 }
 
 @Composable
 internal fun rememberCameraControls(active: Boolean, session: SessionController): CameraControls {
-    val controls = remember { CameraControls() }
+    val scope = rememberCoroutineScope()
+    val controls = remember(scope) { CameraControls(scope) }
     DisposableEffect(active) {
         onDispose {
+            controls.cancelCountdown()
             controls.camera?.close()
             controls.camera = null
             controls.busy = false
@@ -86,6 +96,23 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
     DisposableEffect(voice) { onDispose { voice.close() } }
     LaunchedEffect(stage) { if (stage == SessionState.CAPTURE) voice.quiet() }
     val preflight = remember(perception) { PreflightWindow() }
+    LaunchedEffect(session.plan) {
+        if (session.state == SessionState.REHEARSAL) session.plan?.let { plan ->
+            try { for (command in plan.camera) controls.camera?.execute(command) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { controls.message = e.message ?: "Framing adjustment failed" }
+            controls.message = plan.utterances.joinToString(" ") { it.text }
+            if (session.profile != Profile.SIGN) plan.utterances.forEach(voice::speak)
+        }
+    }
+    val commands = remember { kotlinx.coroutines.channels.Channel<CameraCommand>(32) }
+    LaunchedEffect(commands) {
+        for (command in commands) {
+            try { controls.camera?.execute(command) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { controls.message = e.message ?: "Camera adjustment failed" }
+        }
+    }
     val hold = remember(perception) { com.rehearsecam.voice.GestureHold() }
     LaunchedEffect(perception, voice) {
         perception.frames.collect { frame ->
@@ -95,6 +122,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
             val quietTake = session.state == SessionState.CAPTURE && session.profile == Profile.DANCE
             val visual = session.profile == Profile.SIGN
             val decision = session.decision
+            decision?.camera?.forEach { commands.trySend(it) }
             when (hold.update(frame.hands, frame.tNanos)) {
                 Gesture.THUMB_UP -> dispatch(Command.Start,session,controls,scope)
                 Gesture.OPEN_PALM -> dispatch(Command.Stop,session,controls,scope)
@@ -115,7 +143,9 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
     Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
         Box(Modifier.aspectRatio(if (portrait) 9f/16 else 16f/9, matchHeightConstraintsFirst = true)) {
             AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
-            LandmarkOverlay(observation)
+            LandmarkOverlay(observation, session.decision)
+            if (controls.countdown > 0) Text(controls.countdown.toString(),Modifier.align(androidx.compose.ui.Alignment.Center),
+                color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.displayLarge)
         }
     }
     val device = remember(owner, view) {
@@ -164,5 +194,12 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
         } }
     }
 
+    if (session.profile == Profile.SIGN) {
+        val prompt = session.decision?.utterances?.firstOrNull()?.text ?: controls.message
+        if (prompt.isNotBlank()) Surface(color = androidx.compose.ui.graphics.Color.Black) {
+            Text(prompt, Modifier.padding(8.dp), color = androidx.compose.ui.graphics.Color.White,
+                style = MaterialTheme.typography.headlineSmall)
+        }
+    }
     if (controls.message.isNotBlank()) Text(controls.message)
 }

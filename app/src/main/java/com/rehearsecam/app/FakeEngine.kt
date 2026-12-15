@@ -23,7 +23,8 @@ class FakeEngine @Inject constructor() : Engine {
     override fun rankBurst(frames: List<BurstFrame>) = frames.take(3).map { RankedPhoto(it.index, 1f, "Demo frame") }
     override fun review(takeLog: List<FrameObs>): TakeReport {
         val end = if (takeLog.size < 2) 0L else (takeLog.last().tNanos - takeLog.first().tNanos) / 1_000_000
-        return TakeReport(mapOf("framing" to .9f), emptyList(), null, "Demo review", 0, end, .9f)
+        val issues = if (end >= 1000) listOf(Issue(end/2, end/2+300, "DEMO_FRAMING", "wrist", Priority.INFO)) else emptyList()
+        return TakeReport(mapOf("framing" to .9f), issues, null, "Demo review", 0, end, .9f)
     }
     override fun rankTakes(reports: List<TakeReport>) = reports.indices.sortedByDescending { reports[it].takeScore }
     override fun solveReframe(takeLog: List<FrameObs>, aspect: Aspect, srcW: Int, srcH: Int) =

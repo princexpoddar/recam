@@ -62,7 +62,7 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
                 }
             } else Text(session.profile.name.lowercase().replaceFirstChar { it.uppercase() })
             session.decision?.utterances?.firstOrNull()?.let { Text(it.text) }
-            if (stage == REVIEW) session.report?.let { Text(it.recommendation) }
+            if (stage == REVIEW) session.report?.let { ReviewPanel(session.media,it) }
             if (stage !in listOf(IDLE, REVIEW)) CameraPanel(controls, session)
             if (stage != IDLE) InputPanel(controls) { text ->
                 val command = session.parse(text)
@@ -83,7 +83,7 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
                     IDLE -> "Prepare shot"
                     PREFLIGHT -> "Continue to setup"
                     SETUP -> "Rehearse"
-                    REHEARSAL -> "Check framing"
+                    REHEARSAL -> if (session.plan == null) "Plan framing" else "Verify new rehearsal"
                     ARMED -> "Start take"
                     CAPTURE -> "Stop take"
                     REVIEW -> "Another take"
@@ -91,7 +91,7 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
             }
             if (stage !in listOf(IDLE, CAPTURE)) OutlinedButton(onClick = session::finish) { Text("End session") }
             session.archive?.let {
-                if (stage == IDLE || stage == REVIEW) ArchivePanel(it)
+                if (stage == IDLE) ArchivePanel(it)
                 it.error.collectAsState().value?.let { message -> Text(message) }
             }
         }
