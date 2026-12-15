@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Solake · An offline AI camera crew for people who film themselves</title>
-<meta name="description" content="Solake watches a short dry run, frames the whole performance, guides you by voice while you record and reviews the take. Everything runs on the phone." />
+<meta name="description" content="Solake uses a short rehearsal to plan zoom and position before you record. It runs offline on Android and flags moments to check on playback." />
 <meta property="og:title" content="Solake" />
 <meta property="og:description" content="An offline AI camera crew for people who film themselves." />
 <meta property="og:image" content="screenshots/banner.png" />
@@ -76,7 +76,7 @@
 
   .split { display: grid; grid-template-columns: 1.1fr 1fr; gap: 40px; align-items: center; }
   @media (max-width: 860px) { .split { grid-template-columns: 1fr; } }
-  .formula { font: 15px var(--mono); background: var(--muted); border-radius: 12px; padding: 14px 18px; margin: 18px 0; overflow-x: auto; }
+  .split img { display: block; width: 100%; border-radius: 12px; }
   ul.check { list-style: none; padding: 0; margin: 0; }
   ul.check li { padding: 10px 0 10px 30px; position: relative; border-bottom: 1px solid var(--border); }
   ul.check li::before { content: ""; position: absolute; left: 4px; top: 18px; width: 10px; height: 10px; border-radius: 50%; background: var(--brand); }
@@ -127,11 +127,12 @@
 <main>
   <div class="wrap hero">
     <span class="badge">100% on-device · Works offline · English and हिन्दी</span>
-    <h1>Your camera crew, in your phone.</h1>
-    <p class="lede">Solake watches a short dry run, works out how much space your whole performance needs, then frames the shot, guides you by voice while you record and reviews the take when you stop.</p>
+    <h1>Will the jump fit?</h1>
+    <p class="lede">Show Solake your widest move. It adjusts the zoom, tells you where to stand and checks the move again before you record.</p>
     <div class="actions">
       <a class="btn primary" href="https://github.com/princexpoddar/solake/releases/latest">Download for Android →</a>
-      <a class="btn" href="https://github.com/princexpoddar/solake">View the code</a>
+      <a class="btn" href="Solake-Brief.pdf">Read the brief</a>
+      <a class="btn" href="Solake-Pitch.pdf">View the pitch</a>
     </div>
     <img class="banner" src="screenshots/banner.png" alt="Solake screens: choosing a shot, rehearsal, recording and review" />
   </div>
@@ -140,9 +141,9 @@
     <div class="wrap">
       <div class="eyebrow">The problem</div>
       <h2>When you film yourself, no one is behind the camera.</h2>
-      <p class="sub">A phone propped on a shelf is the most common camera crew in India. Dancers sending audition tapes, sign-language creators, teachers and small shops all film alone, and three things keep going wrong.</p>
+      <p class="sub">A dancer needs room to jump. A signer needs both hands in view. For someone recording alone, a missed edge can mean repeating the whole take.</p>
       <div class="grid g3 problem">
-        <div class="card"><h3>The preview lies</h3><p>You check the frame standing still. Then the performance moves: arms sweep out, you step sideways, a jump lifts your head out of the shot.</p></div>
+        <div class="card"><h3>The preview misses motion</h3><p>Standing still, you fit. One step sideways can put a hand outside the frame.</p></div>
         <div class="card"><h3>You can't see the screen</h3><p>From where you stand, zoom, exposure and composition are guesswork.</p></div>
         <div class="card"><h3>You find out too late</h3><p>The cut-off hand shows up at playback, after the light, the venue or your energy are gone.</p></div>
       </div>
@@ -153,7 +154,7 @@
     <div class="wrap">
       <div class="eyebrow">How it works</div>
       <h2>Six steps from "what are you filming?" to a usable take.</h2>
-      <p class="sub">Built for the person in front of the lens. Every step can be driven by voice or a hand gesture from across the room.</p>
+      <p class="sub">Start with a thumbs-up and stop with an open palm. The screens below use simulated previews and sample review data.</p>
       <div class="steps">
         <div class="step"><img src="screenshots/01-home-light.png" alt="Choosing a shot profile" loading="lazy" /><div class="eyebrow">Step 1</div><b>Choose a shot</b></div>
         <div class="step"><img src="screenshots/02-preflight-light.png" alt="Pre-flight checks" loading="lazy" /><div class="eyebrow">Step 2</div><b>Pre-flight checks</b></div>
@@ -169,15 +170,16 @@
     <div class="wrap split">
       <div>
         <div class="eyebrow">The core idea</div>
-        <h2>Rehearsal mode frames the whole performance, not one pose.</h2>
-        <p class="sub" style="margin-bottom:0">During a 5–10 second dry run the pose model tracks 33 body points. When a hand or foot leaves the frame, its position is extrapolated from your own body proportions instead of being lost. A robust percentile envelope of everywhere you reached is then fitted inside the shot's safe region:</p>
-        <div class="formula">∀ t, ∀ i ∈ R(π) :  p<sub>t,i</sub>(zoom, ΔD, Δx) ∈ S<sub>π</sub></div>
-        <p class="sub" style="margin:0">Zoom is applied directly. Distance and position become spoken directions in your own left and right ("step back about half a metre"). A second, shorter rehearsal then confirms the plan.</p>
+        <h2>How much room does the movement need?</h2>
+        <p class="sub">During a 5–10 second dry run, Solake tracks 33 body points. If a wrist disappears near the edge, the visible elbow and shoulder help estimate the missing reach.</p>
+        <img src="screenshots/jump-replay.png" alt="Synthetic jump replay showing the hands above the top edge, then in view after rehearsal" loading="lazy" />
+        <p class="note">Synthetic jump replay. The second and third frames show the same moment.</p>
+        <p class="sub" style="margin:0">Solake adjusts zoom and tells you where to stand. Repeat the widest move in view for at least three seconds to verify the fit.</p>
       </div>
       <ul class="check">
         <li><b>Six profiles with their own rules.</b> Dance, Sign, Talk, Travel, Cooking, Product.</li>
         <li><b>Live supervision.</b> Warns when a limb leaves the frame, the subject is lost, light drifts, the mic is too quiet or clipping, or the phone is bumped.</li>
-        <li><b>Compliance review.</b> A verdict against the shot's rules, five scores, and timestamped moments that seek the video.</li>
+        <li><b>Take review.</b> Check framing, lighting and audio. Tap a flagged time to jump to that moment in the video.</li>
         <li><b>Virtual camera operator.</b> Smooth automatic reframing, including vertical 9:16 for Reels and Shorts.</li>
         <li><b>Smart photos.</b> Pose coaching, a smart shutter and best-of-burst ranking.</li>
       </ul>
@@ -188,7 +190,7 @@
     <div class="wrap">
       <div class="eyebrow">Hands-free</div>
       <h2>Control it from across the room.</h2>
-      <p class="sub">Hold a gesture briefly, or say a short command in English or Hindi: "start", "stop", "again", "take five photos", "rehearse", "closer", "wider". Only whole phrases count, so "don't stop the music" never stops the take.</p>
+      <p class="sub">Hold a gesture or enter a short English or Hindi command such as “start”, “stop” or “wider”. On Android 12 and above with an offline recognizer, hold a volume or headset button to speak.</p>
       <div class="gest">
         <div class="card"><div class="emoji">👍</div><h3>Thumb up</h3><p>Continue or start</p></div>
         <div class="card"><div class="emoji">✋</div><h3>Open palm</h3><p>Stop</p></div>
@@ -201,11 +203,11 @@
   <section>
     <div class="wrap">
       <div class="eyebrow">Architecture</div>
-      <h2>Two speeds: fast rules, slow reasoning.</h2>
-      <p class="sub">Everything time-critical runs in a deterministic loop with no model in the decision path, so it is quick, predictable and cool-running. The language model only wakes for free-form requests, and its tool calls are checked against a schema before anything happens.</p>
+      <h2>How the phone makes decisions</h2>
+      <p class="sub">Vision models track the performer. Kotlin rules handle framing and alerts. An optional local language model interprets open-ended requests. The app checks each proposed action against the current session and device.</p>
       <div class="arch">
         <div class="card">
-          <div class="eyebrow">Fast loop · 15–30 Hz</div>
+          <div class="eyebrow">Pose tracking · target 15–30 Hz</div>
           <h3>Perception → Engine → Action</h3>
           <p>MediaPipe pose, hands, face and segmentation, image and audio metrics and motion sensors feed a pure-Kotlin engine that plans framing and issues camera commands, speech and haptics.</p>
           <div class="flow"><span>CameraX</span><i>→</i><span>FrameObs</span><i>→</i><span>Rules</span><i>→</i><span>FrameDecision</span></div>
@@ -213,7 +215,7 @@
         <div class="card">
           <div class="eyebrow">Slow loop · event-driven</div>
           <h3>Voice → Grammar → LLM director</h3>
-          <p>A fixed bilingual grammar handles commands instantly. Anything else, like "keep my feet in and the lamp visible", goes to an on-device LiteRT-LM model that answers with validated tool calls.</p>
+          <p>Short English and Hindi commands work locally. With Gemma installed, the director can interpret requests such as “keep the waterfall visible”. You can also mark the area in the preview.</p>
           <div class="flow"><span>Speech</span><i>→</i><span>Grammar</span><i>→</i><span>LLM</span><i>→</i><span>Tool calls</span></div>
         </div>
       </div>
@@ -223,14 +225,14 @@
   <section id="results">
     <div class="wrap">
       <div class="eyebrow">Results</div>
-      <h2>A static preview keeps you in frame 61% of the time. Rehearsal: 100%.</h2>
-      <p class="sub">Synthetic movement takes (arm sweep, side step, jump, a hand leaving the frame), run through the engine with baselines and ablations.</p>
+      <h2>Four simulated moves put framing to the test.</h2>
+      <p class="sub">We replayed an arm sweep, a side step, a jump and a hand crossing the edge. A take passes when every required landmark stays in every frame. Each movement counts equally in the average.</p>
       <div class="card" style="padding:8px 16px; overflow-x:auto">
         <table>
           <thead><tr><th>Condition</th><th class="num">Compliant takes</th><th class="num">Time in frame</th><th></th><th class="num">Subject scale</th></tr></thead>
           <tbody>
             <tr><td>Plain camera, framed from a static preview</td><td class="num">0 / 4</td><td class="num">61.0%</td><td><div class="bar"><div style="width:61%"></div></div></td><td class="num">0.786</td></tr>
-            <tr><td>Live guidance only, no rehearsal</td><td class="num">3 / 4</td><td class="num">90.4%</td><td><div class="bar"><div style="width:90.4%"></div></div></td><td class="num">0.799</td></tr>
+            <tr><td>Plan from the first eight frames</td><td class="num">3 / 4</td><td class="num">90.4%</td><td><div class="bar"><div style="width:90.4%"></div></div></td><td class="num">0.799</td></tr>
             <tr><td>Rehearsal without limb extrapolation</td><td class="num">3 / 4</td><td class="num">94.6%</td><td><div class="bar"><div style="width:94.6%"></div></div></td><td class="num">0.824</td></tr>
             <tr><td>Rehearsal with max bounds instead of percentiles</td><td class="num">4 / 4</td><td class="num">100%</td><td><div class="bar"><div style="width:100%"></div></div></td><td class="num">0.791</td></tr>
             <tr class="best"><td>Full Solake</td><td class="num">4 / 4</td><td class="num">100%</td><td><div class="bar"><div style="width:100%"></div></div></td><td class="num">0.794</td></tr>
@@ -246,7 +248,7 @@
       <div class="card">
         <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
         <h3>Private by design</h3>
-        <p>The app has no internet permission. Video, audio and body landmarks never leave the phone, and every model runs locally.</p>
+        <p>Solake processes video, sound and movement on the phone. The app requests no internet permission. You choose which takes and logs to export.</p>
       </div>
       <div class="card">
         <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></div>
@@ -278,7 +280,7 @@
 
 <footer>
   <div class="wrap">
-    <span>Solake · iQOO Builders Cup, India Edition · Open Innovation track</span>
+    <span>Solake · iQOO Builders Cup, India Edition · Productivity track</span>
     <span><a href="https://github.com/princexpoddar/solake">GitHub</a> · MIT licence</span>
   </div>
 </footer>
