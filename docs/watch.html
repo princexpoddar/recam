@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Watch Solake · Rehearse once. Get the take.</title>
+  <meta name="description" content="Watch Solake check a dancer’s widest move, guide the camera setup and flag the half-second a hand leaves the frame.">
+  <meta name="theme-color" content="#0c1011">
+  <link rel="icon" href="screenshots/00-icon-light.png">
+  <meta property="og:title" content="Solake · A camera coach for people who film themselves">
+  <meta property="og:description" content="See how Solake uses a rehearsal to frame a solo take on Android.">
+  <meta property="og:image" content="https://princexpoddar.github.io/solake/screenshots/pitch-poster.jpg">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; color-scheme: dark; font: 1rem/1.55 system-ui, sans-serif; background: #0c1011; color: #f9f7f1; }
+    main { width: min(1160px, 94vw, 141vh); margin: 0 auto; padding: 1.25rem 0 2.5rem; }
+    a { color: inherit; text-underline-offset: .22em; }
+    a:hover, summary:hover { color: #ffac75; }
+    :focus-visible { outline: 3px solid #ffac75; outline-offset: 4px; }
+    header, .meta, .brand { display: flex; gap: .65rem 1.5rem; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+    .brand { font-weight: 750; font-size: 1.35rem; letter-spacing: -.04em; gap: .55rem; text-decoration: none; }
+    .brand img { border-radius: 50%; }
+    header small { color: #ffac75; font-size: .91rem; }
+    video { display: block; width: 100%; max-height: 74vh; margin: 1.2rem 0; aspect-ratio: 16 / 9; border-radius: 15px; background: #000; }
+    h1 { font-size: clamp(1.25rem, 3vw, 1.9rem); letter-spacing: -.04em; line-height: 1.17; margin: 0; }
+    nav { display: flex; gap: 1.1rem; font-size: .93rem; }
+    details { margin-top: 1.5rem; border-top: 1px solid #343936; padding-top: .9rem; color: #bfc7c4; font-size: .9rem; }
+    summary { cursor: pointer; }
+    p { max-width: 80ch; }
+    @media (max-width: 580px) { header small { font-size: .76rem; } video { border-radius: 8px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <a class="brand" href="./"><img src="screenshots/00-icon-light.png" width="34" height="34" alt="">Solake</a>
+      <small>iQOO Builders Cup · Productivity</small>
+    </header>
+    <video controls playsinline preload="metadata" poster="screenshots/pitch-poster.jpg" aria-label="Solake narrated product demo">
+      <source src="solake-pitch.mp4" type="video/mp4">
+      <track kind="captions" label="English" srclang="en" src="solake-pitch.en.vtt">
+      <a href="solake-pitch.mp4">Download the Solake demo</a>
+    </video>
+    <div class="meta">
+      <h1>Rehearse once. Get the take.</h1>
+      <nav aria-label="Demo links">
+        <a href="solake-pitch.mp4" download="Solake-Demo.mp4">Download MP4</a>
+        <a href="./#demo">App walkthrough</a>
+        <a href="https://github.com/princexpoddar/solake">GitHub</a>
+      </nav>
+    </div>
+    <details>
+      <summary>How we made the demo · 1 min 45 sec</summary>
+      <p>Prabal Poddar and Mithul Nama built Solake. The setup screens were recorded on an Android emulator. The rehearsal and review replay runs Solake’s own interface and framing engine with simulated movement. The jump comparison uses 120 simulated frames. The studio plan is a proposal.</p>
+      <p>The camera examples use footage by <a href="https://www.pexels.com/video/a-ballerina-dancing-in-the-studio-8935483/">Anastasia Shuraeva</a>, <a href="https://www.pexels.com/video/a-woman-looking-at-a-cascade-9152743/">Erik Mclean</a> and <a href="https://www.pexels.com/video/young-woman-performing-contemporary-dance-7571113/">Antoni Shkraba</a> on Pexels. MediaPipe tracked the dancers for the overlays. The narration and sample voice cues use synthetic voices.</p>
+    </details>
+  </main>
+</body>
+</html>
