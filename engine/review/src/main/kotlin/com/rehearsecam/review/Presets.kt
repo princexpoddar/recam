@@ -79,4 +79,6 @@ object Checks {
     const val AUDIO = "audio_ok"
     /** Phone not moved after the start. */
     const val STEADY = "steady"
+    /** Smart-shutter-style frame quality: sharp, eyes open (§5.12). */
+    const val QUALITY = "quality"
 }

@@ -28,6 +28,20 @@ data class CameraModel(
     val zoomRatio: Float = 1f,
     val frontCamera: Boolean = false,
 ) {
+    companion object {
+        const val NOMINAL_DISTANCE_M = 3.5
+    }
+
+    /**
+     * The view after the subject walks [m] metres toward the phone, from a nominal [NOMINAL_DISTANCE_M]: the image
+     * scales about the optical centre by D / (D − m).
+     */
+    fun approached(m: Double): CameraModel {
+        if (m == 0.0) return this
+        val g = NOMINAL_DISTANCE_M / (NOMINAL_DISTANCE_M - m).coerceAtLeast(0.3)
+        return copy(centerX = 0.5 + (centerX - 0.5) * g, hipY = 0.5 + (hipY - 0.5) * g, scale = scale * g)
+    }
+
     /** Image point for a world point, optionally rotated by the phone's roll about the image centre. */
     fun project(p: V, rollDeg: Double = 0.0): Pair<Double, Double> {
         val x = centerX + p.x * scale / aspect
@@ -66,6 +80,8 @@ data class FrameSpec(
     val shock: Boolean = false,
     val gesture: Gesture = Gesture.NONE,
     val audio: AudioObs? = AudioObs(rmsDb = -28f, clippedFraction = 0f, labels = mapOf("Speech" to 0.7f)),
+    /** Metres the subject has walked toward the phone (the image grows about the optical centre). */
+    val approachM: Double = 0.0,
 )
 
 /** A generated take: what the phone would log, plus the noise-free true image landmarks for checking estimators. */
@@ -101,7 +117,7 @@ class SyntheticGenerator(
     }
 
     private fun frame(i: Int, t: Double, s: Scenario, spec: FrameSpec, rnd: Random): Pair<FrameObs, List<Lm>?> {
-        val cam = s.camera
+        val cam = s.camera.approached(spec.approachM)
         // Roll seen in the image is the phone roll relative to the level baseline.
         val imageRoll = spec.rollDeg - 0.3
         val pose = spec.pose

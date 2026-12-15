@@ -28,6 +28,8 @@ private const val USAGE = """RehearseCam replay harness
   ablate [outDir]                   Run the B0/B1/A1/A2/Full ablation on synthetic movement takes;
                                     with outDir, also write each take and its labels there
   templates                         Regenerate the pose template resource of :engine:compose
+  reframe <session.jsonl> [vertical|landscape] [--profile P]
+                                    Print the auto-reframe crop path as CSV (t, subject x, crop cx, cy, w, h, roll)
 
 Options:
   --profile DANCE|SIGN|TALK|TRAVEL|COOKING|PRODUCT   (default: the scenario's profile, else DANCE)
@@ -46,6 +48,7 @@ fun runCli(args: List<String>, out: PrintStream): Int = when {
     args[0] == "generate" -> { generate(File(args.getOrElse(1) { "fixtures" }), out); 0 }
     args[0] == "replay" -> replayCommand(args.drop(1), out)
     args[0] == "metrics" -> metricsCommand(args.getOrNull(1), out)
+    args[0] == "reframe" -> reframeCommand(args.drop(1), out)
     args[0] == "templates" -> { val f = PoseTemplates.write(File("..")); out.println("Wrote ${f.path}"); 0 }
     args[0] == "ablate" -> { ablate(args.getOrNull(1)?.let(::File), out); 0 }
     args[0].endsWith(".jsonl") -> replayCommand(args, out)
@@ -167,4 +170,21 @@ private inline fun <reified E : Enum<E>> enumOrNull(s: String): E? =
 private fun badOption(out: PrintStream, name: String, value: String): Int {
     out.println("Unknown --$name value: $value")
     return 2
+}
+
+private fun reframeCommand(args: List<String>, out: PrintStream): Int {
+    val file = args.firstOrNull()?.let(::File) ?: run { out.print(USAGE); return 2 }
+    if (!file.isFile) { out.println("No such session: ${file.path}"); return 1 }
+    val aspect = if (args.getOrNull(1) == "landscape") com.rehearsecam.contracts.Aspect.LANDSCAPE_16_9 else com.rehearsecam.contracts.Aspect.VERTICAL_9_16
+    val profile = args.indexOf("--profile").takeIf { it >= 0 }?.let { com.rehearsecam.contracts.Profile.valueOf(args[it + 1].uppercase()) }
+        ?: Scenarios.byName(file.nameWithoutExtension)?.profile ?: com.rehearsecam.contracts.Profile.DANCE
+    val frames = SessionIo.read(file)
+    val spec = com.rehearsecam.framing.Profiles.forShot(Defaults.shotSpec(profile))
+    val keys = com.rehearsecam.reframe.Reframer(spec).solve(frames, aspect, 1920, 1080)
+    out.println("t_s,subject_x,crop_cx,crop_cy,crop_w,crop_h,roll_deg")
+    for ((f, k) in frames.zip(keys)) {
+        val sx = f.pose?.let { (it[23].x + it[24].x) / 2 }?.toString() ?: ""
+        out.println(String.format(java.util.Locale.ROOT, "%.3f,%s,%.4f,%.4f,%.4f,%.4f,%.3f", f.tNanos / 1e9, sx, k.cx, k.cy, k.w, k.h, k.rollDeg))
+    }
+    return 0
 }

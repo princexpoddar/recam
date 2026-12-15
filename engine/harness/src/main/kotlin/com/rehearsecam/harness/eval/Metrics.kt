@@ -53,7 +53,7 @@ object Metrics {
         val byCondition = HashMap<String, Pair<Int, Int>>()
         for (s in sessions) {
             val shot = ShotSpec(s.labels.profile, emptyList(), emptyMap(), landscape = true)
-            val events = Reviewer(shot).review(s.frames).issues
+            val events = Reviewer(shot, autoTrim = false).review(s.frames).issues
                 .filter { it.code == FindingCodes.LIMB_OUT || it.code == FindingCodes.SUBJECT_LOST }
                 .filter { it.endMs - it.startMs > MIN_EVENT_MS }
                 .map { it.startMs to it.endMs }

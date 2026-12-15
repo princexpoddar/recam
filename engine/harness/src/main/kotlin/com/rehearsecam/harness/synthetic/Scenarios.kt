@@ -4,6 +4,7 @@ import com.rehearsecam.contracts.AudioObs
 import com.rehearsecam.contracts.NormRect
 import com.rehearsecam.contracts.Profile
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
@@ -134,6 +135,22 @@ object Scenarios {
             "chin_down", "Travel portrait: standing square with the chin tucked down 25°.",
             Profile.TRAVEL, 5.0,
         ) { FrameSpec(BodyPose(headPitchDeg = 25.0)) },
+
+        Scenario(
+            "walk_in_out",
+            "Recording starts with the subject off-frame right; walks in (0–1.5 s), settles (1.5–2.5 s), dances " +
+                "(2.5–7 s), walks 2.6 m to the phone (7–8.5 s) and is then too close to be detected.",
+            Profile.DANCE, 10.0,
+        ) { t ->
+            when {
+                t >= 8.5 -> FrameSpec(null, audio = MUSIC)
+                t >= 7.0 -> FrameSpec(BodyPose(), approachM = 2.6 * ramp(t, 7.0, 8.5), audio = MUSIC)
+                else -> {
+                    val arms = if (t in 2.5..7.0) 10 + 60 * abs(sin(2 * PI * (t - 2.5) / 2.0)) else 10.0
+                    FrameSpec(BodyPose(leftArmDeg = arms, rightArmDeg = arms, rootX = 2.0 * (1 - ramp(t, 0.0, 1.5))), audio = MUSIC)
+                }
+            }
+        },
 
         Scenario(
             "audio_silence", "Talking head whose microphone goes silent (−60 dBFS) from 2.0 s.",

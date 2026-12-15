@@ -24,6 +24,9 @@ import com.rehearsecam.framing.ShotKind
 import com.rehearsecam.framing.Templates
 import com.rehearsecam.rehearsal.RehearsalPlanner
 import com.rehearsecam.review.Reviewer
+import com.rehearsecam.review.TakeRanking
+import com.rehearsecam.reframe.Reframer
+import com.rehearsecam.framing.Profiles
 
 /**
  * The Track B engine. onFrame runs the framing rules (B3), guidance (B4), exposure and lighting (B6), modes (B9) and,
@@ -72,8 +75,9 @@ class DefaultEngine : Engine {
     }
     override fun review(takeLog: List<FrameObs>): TakeReport =
         Reviewer(checkNotNull(spec) { "configure() must be called first" }, lang).review(takeLog)
-    override fun rankTakes(reports: List<TakeReport>): List<Int> = TODO("B12")
-    override fun solveReframe(takeLog: List<FrameObs>, aspect: Aspect, srcW: Int, srcH: Int): List<CropKey> = TODO("B12")
+    override fun rankTakes(reports: List<TakeReport>): List<Int> = TakeRanking.rank(reports)
+    override fun solveReframe(takeLog: List<FrameObs>, aspect: Aspect, srcW: Int, srcH: Int): List<CropKey> =
+        Reframer(Profiles.forShot(checkNotNull(spec) { "configure() must be called first" })).solve(takeLog, aspect, srcW, srcH)
     override fun parseCommand(text: String): Command? = TODO("B13")
     override fun render(finding: Finding): Utterance =
         Utterance(Templates.render(finding, lang), finding.severity, finding.code)

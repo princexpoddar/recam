@@ -21,6 +21,7 @@ dependencies {
     implementation(project(":engine:framing"))
     implementation(project(":engine:rehearsal"))
     implementation(project(":engine:review"))
+    implementation(project(":engine:reframe"))
     testImplementation(kotlin("test"))
 }
 

@@ -25,15 +25,29 @@ class Reviewer(
     private val lang: Lang = Lang.EN,
     /** Intervals of the same issue closer than this are merged. */
     private val mergeGapMs: Long = 500,
+    /** Remove the walk-in and walk-to-phone before reviewing (B12). */
+    private val autoTrim: Boolean = true,
 ) {
     private val profile = Profiles.forShot(shot)
     val preset: Preset? = Presets.resolve(shot.preset, shot.profile)
 
-    fun review(take: List<FrameObs>): TakeReport {
-        if (take.isEmpty()) return TakeReport(emptyMap(), emptyList(), preset?.let { false }, text(Rec.Empty), 0, 0, 0f)
-        val t0 = take.first().tNanos
-        val frameNs = if (take.size > 1) take[1].tNanos - t0 else 66_666_667L
-        val durationMs = (take.last().tNanos - t0 + frameNs) / 1_000_000L
+    /** The last trim, with its reasons (B12). */
+    var lastTrim: Trim? = null
+        private set
+
+    /**
+     * Reviews the trimmed part of [recording] (walk-in and walk-to-phone removed, §5.12). Issue times and the in- and
+     * out-points are milliseconds from the start of the recording, so a tap can seek the original video.
+     */
+    fun review(recording: List<FrameObs>): TakeReport {
+        if (recording.isEmpty()) return TakeReport(emptyMap(), emptyList(), preset?.let { false }, text(Rec.Empty), 0, 0, 0f)
+        val t0 = recording.first().tNanos
+        val frameNs = if (recording.size > 1) recording[1].tNanos - t0 else 66_666_667L
+        val trim = (if (autoTrim) AutoTrim().trim(recording) else Trim(0, (recording.last().tNanos - t0 + frameNs) / 1_000_000L, "off", "off"))
+            .also { lastTrim = it }
+        val take = recording.filter { val ms = (it.tNanos - t0) / 1_000_000L; ms >= trim.inMs && ms < trim.outMs }
+            .ifEmpty { recording }
+        val durationMs = trim.outMs - trim.inMs
 
         // Re-run the deterministic frame model and rules over the take, exactly as live.
         val modeler = FrameModeler(profile, keepClear = shot.keepClear)
@@ -51,6 +65,8 @@ class Reviewer(
             pass(Checks.FACE, obs.face != null)
             pass(Checks.HANDS, obs.hands.size == 2 && obs.hands.all { h -> h.landmarks.all { it.x in 0f..1f && it.y in 0f..1f } })
             pass(Checks.EXPOSURE, obs.luma.face?.let { it in 0.30f..0.70f } ?: false)
+            val eyes = obs.face?.let { f -> minOf(f.leftEyeOpen ?: 1f, f.rightEyeOpen ?: 1f) } ?: 1f
+            pass(Checks.QUALITY, obs.sharpness >= 60f && eyes >= 0.5f)
             obs.audio?.let { a -> pass(Checks.AUDIO, a.rmsDb > -50f && a.clippedFraction <= 0.01f) }
             val findings = rules.evaluate(m, SessionState.CAPTURE)
             pass(Checks.STEADY, findings.none { it.code == FindingCodes.PHONE_MOVED })
@@ -59,7 +75,7 @@ class Reviewer(
 
         val n = take.size.toFloat()
         val scores = LinkedHashMap<String, Float>()
-        for (c in listOf(Checks.REQUIRED, Checks.FULL_BODY, Checks.FEET, Checks.FACE, Checks.HANDS, Checks.EXPOSURE, Checks.STEADY)) {
+        for (c in listOf(Checks.REQUIRED, Checks.FULL_BODY, Checks.FEET, Checks.FACE, Checks.HANDS, Checks.EXPOSURE, Checks.STEADY, Checks.QUALITY)) {
             scores[c] = (counts[c] ?: 0) / n
         }
         if (audioFrames > 0) scores[Checks.AUDIO] = (counts[Checks.AUDIO] ?: 0) / audioFrames.toFloat()
@@ -71,7 +87,7 @@ class Reviewer(
 
         val takeScore = takeScore(scores)
         val rec = recommend(graded, failures)
-        return TakeReport(scores, graded, presetPassed, text(rec), 0L, durationMs, takeScore)
+        return TakeReport(scores, graded, presetPassed, text(rec), trim.inMs, trim.outMs, takeScore)
     }
 
     /** Checks that fail the preset, as human-readable keys. */
@@ -122,7 +138,8 @@ class Reviewer(
         val exposure = s[Checks.EXPOSURE] ?: 0f
         val audio = s[Checks.AUDIO] ?: 1f
         val steady = s[Checks.STEADY] ?: 0f
-        return 0.5f * compliance + 0.2f * exposure + 0.15f * audio + 0.15f * steady
+        val quality = s[Checks.QUALITY] ?: 0f
+        return 0.45f * compliance + 0.2f * exposure + 0.15f * audio + 0.1f * steady + 0.1f * quality
     }
 
     // ---------------------------------------------------------------- recommendation
