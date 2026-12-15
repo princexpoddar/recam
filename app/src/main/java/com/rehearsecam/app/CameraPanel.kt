@@ -8,6 +8,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -16,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -99,8 +102,9 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
         permitted = it[Manifest.permission.CAMERA] == true
     }
     if (!permitted) {
-        Panel {
-            Text("Camera access", style = MaterialTheme.typography.titleMedium, color = Tokens.ink)
+        GlassCard {
+            IconTile(androidx.compose.material.icons.Icons.Outlined.Videocam)
+            Text("Camera access", style = MaterialTheme.typography.titleMedium, color = Tokens.fg)
             Lede("RehearseCam watches the preview on this phone to frame and guide the shot. Nothing leaves the device.")
             PrimaryButton("Allow camera and microphone",
                 { request.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) })
@@ -225,7 +229,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
             val line = (session.voicedMs / 3000L).toInt().coerceAtMost(lines.lastIndex)
             Text(lines[line].joinToString(" "), Modifier.align(Alignment.TopCenter).fillMaxWidth()
                 .background(Tokens.scrim).padding(horizontal = 16.dp, vertical = 12.dp),
-                color = Tokens.ink, style = MaterialTheme.typography.titleMedium)
+                color = Tokens.onScrim, style = MaterialTheme.typography.titleMedium)
         }
     }
     val device = remember(owner, view) {
@@ -248,42 +252,42 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
         }
     }
 
-    if (stage == SessionState.PREFLIGHT) Panel {
-        PreflightPanel(context,session,controls,preflight,portrait)
-        MicrophoneRoute(context)
-    }
-    if (stage == SessionState.CAPTURE && session.audioWarning.isNotEmpty()) Notice(session.audioWarning, warning = true)
-    if (sign && perception.lowHandContrast) Notice("Use a background that contrasts with your hands.", warning = true)
+    if (stage == SessionState.PREFLIGHT) PreflightPanel(context,session,controls,preflight,portrait) { MicrophoneRoute(context) }
+    if (stage == SessionState.CAPTURE && session.audioWarning.isNotEmpty()) Notice(session.audioWarning, tone = Tone.WARNING, icon = androidx.compose.material.icons.Icons.Outlined.MicOff)
+    if (sign && perception.lowHandContrast) Notice("Use a background that contrasts with your hands.", tone = Tone.WARNING)
     if (controls.ready && !device.supervisesVideo) {
-        Caption("This camera supports rehearsal analysis. Video records without live supervision.")
+        Notice("This camera supports rehearsal analysis. Video records without live supervision.")
     }
     if (stage == SessionState.SETUP && (session.profile == Profile.TRAVEL || session.regionToMark != null)) {
         val label = session.regionToMark
         if (label != null) Row(verticalAlignment = Alignment.CenterVertically) {
-            Notice("Tap two opposite corners of the $label in the preview.", Modifier.weight(1f))
-            QuietButton("Cancel", session::cancelRegion)
-        } else SecondaryButton(if (session.spec.keepClear.isEmpty()) "Mark a background region" else "Adjust protected region",
-            { session.askForRegion(session.spec.keepClear.keys.lastOrNull() ?: "background") }, Modifier.fillMaxWidth())
+            Notice("Tap two opposite corners of the $label in the preview.", Modifier.weight(1f), tone = Tone.BRAND,
+                icon = androidx.compose.material.icons.Icons.Outlined.TouchApp)
+            GhostButton("Cancel", session::cancelRegion)
+        } else OutlineButton(if (session.spec.keepClear.isEmpty()) "Mark a background region" else "Adjust protected region",
+            { session.askForRegion(session.spec.keepClear.keys.lastOrNull() ?: "background") }, Modifier.fillMaxWidth(),
+            icon = androidx.compose.material.icons.Icons.Outlined.CropFree)
     }
-    if (controls.message.isNotBlank() && !sign) Caption(controls.message, color = Tokens.ink2)
+    if (controls.message.isNotBlank() && !sign) Notice(controls.message)
     actions()
 
-    if (session.bestPhotos.isNotEmpty() && stage != SessionState.CAPTURE) Section("Best photos") {
+    if (session.bestPhotos.isNotEmpty() && stage != SessionState.CAPTURE) GlassCard {
+        SectionHeader("Best photos", "${session.bestPhotos.size} picked")
         session.bestPhotos.forEachIndexed { i, (uri, rank) -> PhotoPreview(uri, "${i+1}. ${rank.reason}") }
     }
-    if (stage != SessionState.CAPTURE) Disclosure("Camera controls", debug, { debug = !debug }) {
+    if (stage != SessionState.CAPTURE) Disclosure("Camera controls", debug, { debug = !debug }, icon = androidx.compose.material.icons.Icons.Outlined.Tune) {
         val buttons = listOf("1×" to CameraCommand.SetZoom(1f), "2×" to CameraCommand.SetZoom(2f),
             "EV +1" to CameraCommand.SetExposureSteps(1),
             "Meter centre" to CameraCommand.MeterOn(NormRect(.4f,.4f,.6f,.6f)),
             "30 fps" to CameraCommand.SetFps(30), "60 fps" to CameraCommand.SetFps(60),
             "Low-light boost" to CameraCommand.LowLightBoost(true), "Six photos" to null) +
             (controls.camera?.profile?.modes.orEmpty()).map { humanize(it.name) to CameraCommand.SetMode(it) }
-        SecondaryButton("Switch camera", {
+        OutlineButton("Switch camera", {
             cameraAction(controls,scope) { device.switchLens(); session.configure(device.profile); controls.message = "Lens changed" }
-        }, Modifier.fillMaxWidth(), enabled = controls.ready && !controls.busy)
+        }, Modifier.fillMaxWidth(), enabled = controls.ready && !controls.busy, icon = androidx.compose.material.icons.Icons.Outlined.Cameraswitch)
         buttons.chunked(2).forEach { group -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             group.forEach { (label, command) ->
-                SecondaryButton(label, {
+                OutlineButton(label, {
                     controls.busy = true
                     scope.launch {
                         try {
@@ -302,10 +306,8 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
         var secondPerson by remember(perception) { mutableStateOf(perception.logSecondPerson) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Log a second person for evaluation", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                color = Tokens.ink2)
-            Switch(secondPerson, { secondPerson = it; perception.logSecondPerson = it },
-                colors = SwitchDefaults.colors(checkedTrackColor = Tokens.ink, checkedThumbColor = Tokens.onInk,
-                    uncheckedTrackColor = Tokens.paper3, uncheckedBorderColor = Tokens.rule, uncheckedThumbColor = Tokens.ink3))
+                color = Tokens.fg)
+            BrandSwitch(secondPerson) { secondPerson = it; perception.logSecondPerson = it }
         }
         Caption("Tracking at ${"%.1f".format(observationHz)} Hz")
         controls.camera?.let { bound ->
@@ -316,32 +318,41 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
 }
 
 /**
- * The viewfinder well: the camera feed fitted to the shot's aspect, with the recording time, spoken guidance as a
- * caption, and the countdown drawn over it. With the front camera in a dark room the well turns warm white to light
- * the face ([fill]).
+ * The viewfinder: the camera feed fitted to the shot's aspect inside a card, with the recording time, spoken guidance
+ * as a caption, and the countdown drawn over it. With the front camera in a dark room the card turns warm white to
+ * light the face ([fill]).
  */
 @Composable
 internal fun Viewfinder(height: androidx.compose.ui.unit.Dp, portrait: Boolean, fill: Boolean, guidance: String,
     large: Boolean, recordingMs: Long?, countdown: Int, loading: Boolean, feed: @Composable BoxScope.() -> Unit) {
-    Box(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(Tokens.radiusPreview))
-        .background(if (fill) Tokens.fill else Color.Transparent), contentAlignment = Alignment.Center) {
-        Box(Modifier.aspectRatio(if (portrait) 9f/16 else 16f/9, matchHeightConstraintsFirst = true)
-            .clip(RoundedCornerShape(Tokens.radiusPreview)).background(Tokens.well)) {
+    val shape = RoundedCornerShape(Tokens.radius2xl)
+    Box(Modifier.fillMaxWidth().height(height).clip(shape).background(if (fill) Tokens.fill else Color.Transparent),
+        contentAlignment = Alignment.Center) {
+        // The frame hugs the feed, like SABER's bevelled mockup card.
+        Box(Modifier.aspectRatio(if (portrait) 9f/16 else 16f/9, matchHeightConstraintsFirst = true).clip(shape)
+            .background(Brush.verticalGradient(listOf(Tokens.cardTop, Tokens.card))).border(1.dp, Tokens.border, shape).padding(6.dp)) {
+        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(Tokens.radiusXl)).background(Tokens.well)) {
             feed()
-            if (recordingMs != null) Row(Modifier.align(Alignment.TopStart).padding(12.dp)
-                .clip(RoundedCornerShape(50)).background(Tokens.scrim).padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(Tokens.record))
-                Text("Recording ${clock(recordingMs)}", style = MaterialTheme.typography.labelMedium, color = Tokens.ink)
+            Row(Modifier.align(Alignment.TopStart).padding(10.dp).clip(RoundedCornerShape(Tokens.radiusMd)).background(Tokens.scrim)
+                .padding(horizontal = 9.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(if (recordingMs != null) Tokens.destructive else Tokens.success))
+                Text(if (recordingMs != null) "REC ${clock(recordingMs)}" else "LIVE",
+                    style = MaterialTheme.typography.labelSmall, color = Tokens.onScrim)
             }
-            if (guidance.isNotBlank() && countdown == 0) Text(guidance,
-                Modifier.align(Alignment.BottomCenter).padding(10.dp).fillMaxWidth().clip(RoundedCornerShape(Tokens.radiusControl))
+            if (guidance.isNotBlank() && countdown == 0) Row(
+                Modifier.align(Alignment.BottomCenter).padding(10.dp).fillMaxWidth().clip(RoundedCornerShape(Tokens.radiusXl))
                     .background(Tokens.scrim).padding(horizontal = 12.dp, vertical = 10.dp),
-                color = Tokens.ink, style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium)
-            if (loading) CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp), color = Tokens.ink2, strokeWidth = 2.dp)
-            if (countdown > 0) Box(Modifier.fillMaxSize().background(Tokens.scrim), contentAlignment = Alignment.Center) {
-                Text(countdown.toString(), color = Tokens.ink, style = MaterialTheme.typography.displayLarge)
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(androidx.compose.material.icons.Icons.Outlined.GraphicEq, null, Modifier.size(18.dp), tint = Tokens.brand)
+                Text(guidance, color = Tokens.onScrim,
+                    style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium)
             }
+            if (loading) CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp), color = Tokens.brand, strokeWidth = 2.dp)
+            if (countdown > 0) Box(Modifier.fillMaxSize().background(Tokens.scrim), contentAlignment = Alignment.Center) {
+                Text(countdown.toString(), color = Tokens.onScrim, style = MaterialTheme.typography.displayLarge)
+            }
+        }
         }
     }
 }

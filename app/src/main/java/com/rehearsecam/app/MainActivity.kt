@@ -13,6 +13,9 @@ import androidx.compose.runtime.*
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.text.KeyboardOptions
 import com.rehearsecam.app.ui.*
@@ -41,8 +44,7 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge(androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent { RehearseTheme { SessionScreen() } }
     }
@@ -87,29 +89,27 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
         session.setLevelMode(mode)
         preferences.edit().putBoolean("strict-level", mode == LevelMode.STRICT).apply()
     }
-    Surface(modifier = Modifier.fillMaxSize(), color = Tokens.paper) {
+    Surface(modifier = Modifier.fillMaxSize(), color = Tokens.background) {
         Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())
             .padding(horizontal = Tokens.gutter, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            TopBar {
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            AppHeader {
                 if (stage == IDLE) Segmented(Lang.entries, session.language, { if (it == Lang.HI) "हिन्दी" else "English" },
-                    { session.language = it }, Modifier.width(184.dp))
-                else if (stage != CAPTURE) QuietButton("End session", session::finish, enabled = !controls.busy)
+                    { session.language = it }, Modifier.width(150.dp), height = 38.dp)
+                else if (stage != CAPTURE) OutlineButton("End session", session::finish, enabled = !controls.busy, compact = true)
             }
             if (stage == IDLE) {
                 val directorStatus by director.status.collectAsState()
                 HomeContent(session, directorStatus, setLevel)
-                PrimaryButton("Prepare shot", session::advance, enabled = !controls.busy)
+                PrimaryButton("Prepare shot", session::advance, enabled = !controls.busy, icon = arrowIcon)
                 session.archive?.let {
                     ArchivePanel(it, session::rankTakes)
-                    it.error.collectAsState().value?.let { message -> Notice(message, warning = true) }
+                    it.error.collectAsState().value?.let { message -> Notice(message, tone = Tone.WARNING) }
                 }
                 return@Column
             }
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Heading(profileName(session.profile))
-                StepTrack(stage)
-            }
+            Breadcrumb(listOf("Home", profileName(session.profile), stepName(stage)))
+            StepCard("${profileName(session.profile)} session", stage)
             if (stage == REVIEW) session.report?.let { ReviewPanel(session, it, if (director.available) { prompt -> director.turn(prompt) } else null) }
             val primary: @Composable () -> Unit = {
                 PrimaryButton(
@@ -130,14 +130,20 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
                     },
                     enabled = !controls.busy && (stage != PREFLIGHT || controls.preflightOk && controls.ready) &&
                         (stage !in listOf(ARMED, CAPTURE) || controls.ready),
-                    danger = stage in listOf(ARMED, CAPTURE))
+                    danger = stage in listOf(ARMED, CAPTURE),
+                    icon = when (stage) {
+                        ARMED -> androidx.compose.material.icons.Icons.Outlined.FiberManualRecord
+                        CAPTURE -> androidx.compose.material.icons.Icons.Outlined.StopCircle
+                        REVIEW -> androidx.compose.material.icons.Icons.Outlined.Replay
+                        else -> arrowIcon
+                    })
             }
             if (stage == REVIEW) {
                 if (controls.message.isNotBlank()) Caption(controls.message)
                 primary()
             } else CameraPanel(controls, session) {
                 primary()
-                if (stage in listOf(PREFLIGHT, SETUP)) Section("Camera level") { LevelChoice(session, setLevel) }
+                if (stage in listOf(PREFLIGHT, SETUP)) LevelCard(session, setLevel)
                 if (stage == SETUP) ShotOptions(session)
                 if (session.profile == Profile.TALK && stage == SETUP) ScriptField(session)
             }
@@ -159,34 +165,53 @@ internal fun profileName(profile: Profile) = profile.name.lowercase().replaceFir
 
 @Composable
 internal fun HomeContent(session: SessionController, directorStatus: String, setLevel: (LevelMode) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Heading("What are you filming?")
-        Lede("Pick a shot. RehearseCam frames it with you, guides the take and reviews it.")
+    GlassCard(padding = 20.dp, spacing = 10.dp) {
+        Badge("On-device and offline")
+        Text("What are you filming?", style = MaterialTheme.typography.headlineMedium, color = Tokens.fg)
+        Lede("Pick a shot. RehearseCam frames it with you, guides every take and reviews it when you stop.")
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionHeader("Shot profile", "${Profile.entries.size} options")
         Profile.entries.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { profile ->
-                    ChoiceCard(profileName(profile), profileDetail.getValue(profile), session.profile == profile,
-                        { session.select(profile) }, Modifier.weight(1f))
+                    ChoiceCard(profileIcon(profile), profileName(profile), profileDetail.getValue(profile),
+                        session.profile == profile, { session.select(profile) }, Modifier.weight(1f))
                 }
             }
         }
     }
-    Section("Camera level") { LevelChoice(session, setLevel) }
+    LevelCard(session, setLevel)
     if (session.profile == Profile.TALK) ScriptField(session)
     if (directorStatus.isNotEmpty()) Caption(directorStatus)
 }
 
 @Composable
-private fun LevelChoice(session: SessionController, setLevel: (LevelMode) -> Unit) =
+private fun LevelCard(session: SessionController, setLevel: (LevelMode) -> Unit) = GlassCard(spacing = 12.dp) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        IconTile(androidx.compose.material.icons.Icons.Outlined.Straighten)
+        Column(Modifier.weight(1f)) {
+            Text("Camera level", style = MaterialTheme.typography.titleSmall, color = Tokens.fg)
+            Caption("How level the phone must be before you record")
+        }
+    }
     Segmented(LevelMode.entries, session.spec.levelMode,
         { "${it.name.lowercase().replaceFirstChar { c -> c.uppercase() }} ±${it.toleranceDegrees.toInt()}°" },
         setLevel)
+}
 
 @Composable
-private fun ScriptField(session: SessionController) =
+private fun ScriptField(session: SessionController) = GlassCard(spacing = 10.dp) {
+    SectionHeader("Teleprompter script", "${session.script.trim().split(Regex("\\s+")).count { it.isNotBlank() }} words")
     OutlinedTextField(session.script, { session.script = it }, Modifier.fillMaxWidth(),
-        label = { Text("Teleprompter script") }, minLines = 3,
+        placeholder = { Text("Paste or type what you will say") }, minLines = 3,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-        shape = MaterialTheme.shapes.medium)
+        shape = RoundedCornerShape(Tokens.radiusXl), colors = fieldColors())
+}
+
+@Composable
+internal fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = Tokens.brand, unfocusedBorderColor = Tokens.border, cursorColor = Tokens.brand,
+    focusedContainerColor = Tokens.card, unfocusedContainerColor = Tokens.card,
+    focusedTextColor = Tokens.fg, unfocusedTextColor = Tokens.fg,
+    focusedPlaceholderColor = Tokens.subtle, unfocusedPlaceholderColor = Tokens.subtle)

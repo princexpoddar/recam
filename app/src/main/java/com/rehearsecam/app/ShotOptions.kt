@@ -1,5 +1,6 @@
 package com.rehearsecam.app
 
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -13,7 +14,7 @@ import com.rehearsecam.contracts.Profile
 @Composable
 internal fun ShotOptions(session: SessionController) {
     var expanded by remember { mutableStateOf(false) }
-    Disclosure("Shot options", expanded, { expanded = !expanded }) {
+    Disclosure("Shot options", expanded, { expanded = !expanded }, icon = androidx.compose.material.icons.Icons.Outlined.Tune) {
         Choice("Review preset", session.spec.preset, listOf("dance_competition","sign_video","lesson","reel")) {
             session.changeSpec(session.spec.copy(preset = it))
         }
@@ -30,11 +31,12 @@ private fun Choice(label: String, selected: String?, choices: List<String>, chan
     var open by remember { mutableStateOf(false) }
     Box {
         Row(Modifier.fillMaxWidth().clickable { open = true }.padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Tokens.ink2)
-            Text(selected?.let(::humanize) ?: "Default", style = MaterialTheme.typography.labelLarge, color = Tokens.ink)
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Tokens.fg)
+            Badge(selected?.let(::humanize) ?: "Default", if (selected == null) Tone.NEUTRAL else Tone.BRAND)
+            Icon(androidx.compose.material.icons.Icons.Outlined.UnfoldMore, null, Modifier.size(18.dp), tint = Tokens.mutedFg)
         }
-        DropdownMenu(open, { open = false }, containerColor = Tokens.paper3) {
+        DropdownMenu(open, { open = false }, containerColor = Tokens.card) {
             (listOf<String?>(null) + choices).forEach { choice ->
                 DropdownMenuItem(text = { Text(choice?.let(::humanize) ?: "Default") },
                     onClick = { change(choice); open = false })

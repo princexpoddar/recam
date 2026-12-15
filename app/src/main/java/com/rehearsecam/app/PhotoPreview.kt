@@ -26,9 +26,9 @@ internal fun PhotoPreview(uri: Uri, reason: String) {
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Box(Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)).background(Tokens.paper3)) {
+        Box(Modifier.size(64.dp).clip(RoundedCornerShape(Tokens.radiusLg)).background(Tokens.muted)) {
             thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         }
-        Text(reason, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, color = Tokens.ink2)
+        Text(reason, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, color = Tokens.mutedFg)
     }
 }

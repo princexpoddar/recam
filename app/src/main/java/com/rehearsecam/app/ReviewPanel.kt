@@ -17,6 +17,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.rehearsecam.app.ui.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.Icon
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -30,22 +33,30 @@ internal fun ReviewPanel(session: SessionController, report: TakeReport, summari
         uri?.let { ExoPlayer.Builder(context).build().apply { setMediaItem(MediaItem.fromUri(it)); prepare() } }
     }
     DisposableEffect(player) { onDispose { player?.release() } }
-    if (player != null) AndroidView(factory = { PlayerView(it) }, update = { it.player = player },
-        modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(Tokens.radiusPreview)).background(Tokens.well))
+    if (player != null) GlassCard(padding = 8.dp) {
+        AndroidView(factory = { PlayerView(it) }, update = { it.player = player },
+            modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(Tokens.radiusXl)).background(Tokens.well))
+    }
     var status by remember(uri) { mutableStateOf("") }
     var exporting by remember(uri) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    Panel {
-        report.presetPassed?.let {
-            Text(if (it) "Passes the preset checks" else "Some preset checks need another look",
-                style = MaterialTheme.typography.labelMedium, color = if (it) Tokens.good else Tokens.accent)
+    GlassCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Eyebrow("Take verdict", Modifier.weight(1f))
+            report.presetPassed?.let { Badge(if (it) "Preset passed" else "Preset needs review", if (it) Tone.SUCCESS else Tone.WARNING) }
         }
-        Text(report.recommendation, style = MaterialTheme.typography.titleMedium, color = Tokens.ink)
-        if (session.audioSummary.isNotEmpty()) Caption(session.audioSummary, color = Tokens.ink2)
+        Text(report.recommendation, style = MaterialTheme.typography.titleLarge, color = Tokens.fg)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatTile(Icons.Outlined.Insights, "Score", "${(report.takeScore * 100).toInt()}%", Modifier.weight(1f))
+            StatTile(Icons.Outlined.Timer, "Time", clock(report.outMs - report.inMs), Modifier.weight(1f))
+            StatTile(Icons.Outlined.Flag, "Issues", report.issues.size.toString(), Modifier.weight(1f),
+                tone = if (report.issues.isEmpty()) Tone.SUCCESS else Tone.WARNING)
+        }
+        if (session.audioSummary.isNotEmpty()) Caption(session.audioSummary)
         var summary by remember(uri) { mutableStateOf("") }
         if (summary.isNotBlank()) Lede(summary)
-        if (summarize != null && summary.isBlank()) QuietButton("Summarize take", {
+        if (summarize != null && summary.isBlank()) GhostButton("Summarize take", {
             scope.launch {
                 val facts = listOf(report.recommendation) + report.issues.map { "${it.code} at ${it.startMs} ms." }
                 val order = summarize("Select up to three distinct fact indices for a take summary. Reply with comma-separated integers only. " +
@@ -53,34 +64,38 @@ internal fun ReviewPanel(session: SessionController, report: TakeReport, summari
                 summary = order?.split(",")?.mapNotNull { it.trim().toIntOrNull()?.let(facts::getOrNull) }
                     ?.distinct()?.take(3)?.joinToString(" ").orEmpty().ifBlank { report.recommendation }
             }
-        }, color = Tokens.ink, inline = true)
+        }, Modifier.height(32.dp), color = Tokens.brand, icon = Icons.Outlined.AutoAwesome, inline = true)
     }
 
-    if (report.scores.isNotEmpty()) Section("Scores") {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            report.scores.forEach { (key,value) -> ScoreRow(humanize(key), value) }
-        }
+    if (report.scores.isNotEmpty()) GlassCard {
+        SectionHeader("Scores", "${report.scores.size} measures")
+        report.scores.forEach { (key,value) -> ScoreRow(humanize(key), value) }
     }
 
-    if (report.issues.isNotEmpty()) Section("Moments to check") {
-        Column {
-            report.issues.forEachIndexed { i, issue ->
-                if (i > 0) Divider()
-                Row(Modifier.fillMaxWidth().clickable(enabled = player != null) { player?.seekTo(issue.startMs); player?.pause() }
-                    .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text(clock(issue.startMs), Modifier.width(44.dp), style = MaterialTheme.typography.labelMedium, color = Tokens.accent)
-                    Text(humanize(issue.code) + (issue.part?.let { ", ${it.replace('_',' ')}" } ?: ""),
-                        style = MaterialTheme.typography.bodyMedium, color = Tokens.ink)
+    if (report.issues.isNotEmpty()) GlassCard(spacing = 4.dp) {
+        SectionHeader("Moments to check", "${report.issues.size} items")
+        Spacer(Modifier.height(6.dp))
+        report.issues.forEachIndexed { i, issue ->
+            if (i > 0) Divider()
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.radiusLg))
+                .clickable(enabled = player != null) { player?.seekTo(issue.startMs); player?.pause() }
+                .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Badge(clock(issue.startMs), if (issue.severity == com.rehearsecam.contracts.Priority.CRITICAL) Tone.DANGER else Tone.BRAND)
+                Column(Modifier.weight(1f)) {
+                    Text(humanize(issue.code), style = MaterialTheme.typography.bodyMedium, color = Tokens.fg)
+                    issue.part?.let { Caption(humanize(it)) }
                 }
+                if (player != null) Icon(Icons.Outlined.PlayCircle, null, Modifier.size(20.dp), tint = Tokens.mutedFg)
             }
         }
     }
 
-    if (uri != null) Section("Export") {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    if (uri != null) GlassCard {
+        SectionHeader("Export", "Reframed by RehearseCam")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Aspect.entries.forEach { aspect ->
-                SecondaryButton(if (aspect == Aspect.LANDSCAPE_16_9) "Export 16:9" else "Export 9:16", {
+                OutlineButton(if (aspect == Aspect.LANDSCAPE_16_9) "Export 16:9" else "Export 9:16", {
                     exporting = true
                     status = "Exporting"
                     scope.launch {
@@ -91,9 +106,10 @@ internal fun ReviewPanel(session: SessionController, report: TakeReport, summari
                         catch (e: Exception) { status = e.message ?: "Export failed" }
                         finally { exporting = false }
                     }
-                }, Modifier.weight(1f), enabled = !exporting)
+                }, Modifier.weight(1f), enabled = !exporting,
+                    icon = if (aspect == Aspect.LANDSCAPE_16_9) Icons.Outlined.Crop169 else Icons.Outlined.CropPortrait)
             }
         }
-        if (status.isNotEmpty()) Caption(status, color = Tokens.ink2)
+        if (status.isNotEmpty()) Notice(status, tone = if (status.startsWith("Saved")) Tone.SUCCESS else Tone.NEUTRAL)
     }
 }

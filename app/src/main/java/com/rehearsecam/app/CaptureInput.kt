@@ -1,5 +1,6 @@
 package com.rehearsecam.app
 
+import androidx.compose.material.icons.outlined.*
 import android.view.KeyEvent
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -58,16 +59,17 @@ internal fun InputPanel(controls: CameraControls, language: Lang, submit: (Strin
         onDispose { activity?.talkKey = null; controls.listening = false; input.close() }
     }
     var show by remember { mutableStateOf(false) }
-    Disclosure("Voice and text commands", show, { show = !show }) {
+    Disclosure("Voice and text commands", show, { show = !show }, icon = androidx.compose.material.icons.Icons.Outlined.KeyboardVoice) {
         Caption(if (controls.listening) "Listening. Release the button to finish."
             else "Hold a volume or headset button to speak. Try \"rehearse\", \"start\" or \"take three photos\".",
-            color = if (controls.listening) Tokens.accent else Tokens.ink3)
+            color = if (controls.listening) Tokens.brand else Tokens.mutedFg)
         var command by remember { mutableStateOf("") }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(command, { command = it }, androidx.compose.ui.Modifier.weight(1f),
-                placeholder = { Text("Type a command") }, singleLine = true, shape = MaterialTheme.shapes.medium)
-            SecondaryButton("Run command", { latest(command); command = "" }, enabled = command.isNotBlank())
+                placeholder = { Text("Type a command") }, singleLine = true,
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(Tokens.radiusXl), colors = fieldColors())
+            OutlineButton("Run command", { latest(command); command = "" }, enabled = command.isNotBlank(), compact = true)
         }
     }
 }
