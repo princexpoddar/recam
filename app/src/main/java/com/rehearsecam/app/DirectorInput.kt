@@ -1,5 +1,7 @@
 package com.rehearsecam.app
 
+import com.rehearsecam.export.exportTake
+
 import android.content.Context
 import com.rehearsecam.contracts.*
 import com.rehearsecam.director.*

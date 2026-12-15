@@ -24,6 +24,9 @@ import androidx.room.*
     @Query("UPDATE Session SET profile=:profile, shotSpecJson=:spec, deviceProfileJson=:device WHERE id=:id")
     fun updateConfig(id: String, profile: String, spec: String, device: String)
     @Upsert fun take(row: Take)
+    @Query("SELECT * FROM Take WHERE sessionId=:session AND mediaUri=:uri LIMIT 1") fun recorded(session: String,uri: String): Take?
+    @Query("DELETE FROM Event WHERE takeId=:takeId") fun clearTakeEvents(takeId: String)
+    @Query("UPDATE MetricSample SET rmsDb=:db WHERE takeId=:takeId AND tMs=:ms") fun audio(takeId: String,ms: Long,db: Float)
     @Upsert fun plan(row: RehearsalPlan)
     @Upsert fun metric(row: MetricSample)
     @Insert fun event(row: Event)

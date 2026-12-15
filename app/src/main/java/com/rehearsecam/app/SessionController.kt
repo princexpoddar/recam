@@ -3,6 +3,8 @@ package com.rehearsecam.app
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
 import androidx.lifecycle.ViewModel
 import com.rehearsecam.contracts.*
 import com.rehearsecam.contracts.SessionState.*
@@ -69,7 +71,8 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         this.device = device
         engine.configure(spec, device, language)
         val sessionId = id
-        archive?.submit { open(sessionId, spec, device) }
+        val configuredSpec = spec
+        archive?.submit { open(sessionId, configuredSpec, device) }
     }
 
     fun observe(frame: FrameObs) {
@@ -125,13 +128,43 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         frames.clear()
     }
 
-    fun recorded(uri: android.net.Uri) {
+    var audioSummary by mutableStateOf("")
+        private set
+
+    fun recorded(uri: android.net.Uri, sound: suspend () -> java.util.NavigableMap<Long, AudioObs>) {
         if (state != CAPTURE) return
         media = uri
         advance()
         val result = report ?: return
         val duration = System.nanoTime() / 1_000_000 - recordingStart
         archive?.submit { endTake(uri, result, duration) }
+        val sessionId = id
+        val captured = reviewedFrames
+        audioSummary = "Checking recorded audio…"
+        viewModelScope.launch {
+            try {
+                val windows = sound()
+                if (media != uri || state != REVIEW || id != sessionId) return@launch
+                audioSummary = if (windows.isEmpty()) "No audio track" else {
+                    val loudest = windows.values.maxOf { it.rmsDb }
+                    val clipped = windows.values.maxOf { it.clippedFraction }
+                    "Recorded audio · peak window ${loudest.toInt()} dBFS · worst clipping ${"%.1f".format(clipped*100)}%"
+                }
+                if (windows.isEmpty() || captured.isEmpty()) return@launch
+                val origin = captured.first().tNanos
+                val enriched = captured.map { f ->
+                    val ms = (f.tNanos-origin)/1_000_000
+                    f.copy(audio = windows.floorEntry(ms)?.value ?: windows.firstEntry()?.value)
+                }
+                reviewedFrames = enriched
+                val updated = engine.review(enriched)
+                val revised = if (gaps.isEmpty()) updated else updated.copy(issues = (updated.issues+gaps).sortedBy { it.startMs },
+                    recommendation=result.recommendation,outMs=result.outMs,presetPassed=null)
+                report = revised
+                archive?.submit { reviseAudio(sessionId,uri,enriched,revised) }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { if (media == uri) audioSummary = "Recorded audio analysis unavailable" }
+        }
     }
 
     override fun onCleared() { archive?.close() }

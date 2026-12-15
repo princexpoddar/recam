@@ -1,4 +1,4 @@
-package com.rehearsecam.app
+package com.rehearsecam.export
 
 import android.content.ContentValues
 import android.content.Context
@@ -37,7 +37,7 @@ internal class CropMotion(private val keys: List<CropKey>, private val trimMs: L
     }
 }
 
-internal suspend fun exportTake(context: Context, source: Uri, report: TakeReport, aspect: Aspect,
+suspend fun exportTake(context: Context, source: Uri, report: TakeReport, aspect: Aspect,
     solve: (Aspect, Int, Int) -> List<CropKey>): Uri {
     val (width,height,duration) = withContext(Dispatchers.IO) {
         val reader = MediaMetadataRetriever()

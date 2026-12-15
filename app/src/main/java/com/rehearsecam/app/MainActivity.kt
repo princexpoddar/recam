@@ -61,6 +61,8 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
                             label = { Text(if (language == com.rehearsecam.contracts.Lang.HI) "हिन्दी" else "English") })
                     }
                 }
+                val directorStatus by director.status.collectAsState()
+                if (directorStatus.isNotEmpty()) Text(directorStatus)
                 Text("Choose your shot")
                 Profile.entries.chunked(3).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

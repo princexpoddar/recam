@@ -19,6 +19,7 @@ kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.J
 
 dependencies {
     api(project(":contracts"))
+    api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
     if (providers.gradleProperty("directorLlm").orNull != "false") implementation("com.google.ai.edge.litertlm:litertlm-android:0.13.1")
     testImplementation("junit:junit:4.13.2")
 }

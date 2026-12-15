@@ -62,6 +62,35 @@ class SessionArchive(private val context: Context) : AutoCloseable {
         take = null
         writer?.flush()
     }
+    fun reviseAudio(session: String, uri: Uri, frames: List<FrameObs>, report: TakeReport) {
+        val row = dao.recorded(session,uri.toString()) ?: return
+        val updates = frames.associateBy { it.tNanos }
+        val path = file(session)
+        val temp = File.createTempFile("audio-", ".jsonl",directory)
+        val open = current == session
+        try {
+            if (open) writer?.close()
+            temp.bufferedWriter().use { out ->
+                path.forEachLine { line ->
+                    val frame = ContractJson.json.decodeFromString(FrameObs.serializer(),line)
+                    out.appendLine(updates[frame.tNanos]?.let(ContractJson::encodeFrame) ?: line)
+                }
+            }
+            android.system.Os.rename(temp.absolutePath,path.absolutePath)
+        } finally {
+            temp.delete()
+            if (open) writer = path.outputStreamAppend()
+        }
+        db.runInTransaction {
+            dao.take(row.copy(inMs=report.inMs,outMs=report.outMs,takeScore=report.takeScore))
+            dao.report(Report(row.id,ContractJson.json.encodeToString(report.scores),report.recommendation,null))
+            dao.clearTakeEvents(row.id)
+            report.issues.forEach { dao.event(Event(takeId=row.id,tStartMs=it.startMs,tEndMs=it.endMs,code=it.code,
+                part=it.part,severity=it.severity.name,detailJson="{}")) }
+            frames.forEach { f -> f.audio?.let { dao.audio(row.id,(f.tNanos-frames.first().tNanos)/1_000_000,it.rmsDb) } }
+        }
+    }
+    private fun File.outputStreamAppend() = java.io.FileOutputStream(this,true).bufferedWriter()
     fun plan(plan: FramingPlan, envelope: NormRect?, verified: Boolean) {
         val id = current ?: return
         dao.plan(RehearsalPlan(id, envelope?.let { ContractJson.json.encodeToString(it) }, plan.zoom,

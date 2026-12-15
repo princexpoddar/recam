@@ -18,6 +18,8 @@ class LocalDirector(context: Context) : AutoCloseable {
     @Volatile private var conversation: Conversation? = null
     private var engine: Engine? = null
     private var lastTurn = -3000L
+    private val condition = kotlinx.coroutines.flow.MutableStateFlow(if (model.isFile) "Loading local director…" else "")
+    val status: kotlinx.coroutines.flow.StateFlow<String> get() = condition
     val available get() = model.isFile
     fun prepare() {
         if (!available) return
@@ -25,14 +27,14 @@ class LocalDirector(context: Context) : AutoCloseable {
             try {
                 val e = Engine(EngineConfig(modelPath=model.absolutePath, backend=Backend.CPU(),
                     visionBackend=Backend.CPU(),maxNumTokens=4096,cacheDir=cache))
-                try { e.initialize(); engine=e } catch (t: Throwable) { e.close(); throw t }
-            } catch (e: Exception) { android.util.Log.w("Director","Model could not be opened",e) }
-            catch (e: LinkageError) { android.util.Log.w("Director","Runtime unavailable",e) }
+                try { e.initialize(); engine=e; condition.value="Local director ready" } catch (t: Throwable) { e.close(); throw t }
+            } catch (e: Exception) { condition.value="Local model unavailable. Voice shortcuts still work."; android.util.Log.w("Director","Model could not be opened",e) }
+            catch (e: LinkageError) { condition.value="Local runtime unavailable. Voice shortcuts still work."; android.util.Log.w("Director","Runtime unavailable",e) }
         }
     }
     suspend fun turn(prompt: String, jpeg: ByteArray? = null): String? {
         val now = SystemClock.elapsedRealtime()
-        if (!available || now-lastTurn < 3000 || !busy.compareAndSet(false,true)) return null
+        if (condition.value != "Local director ready" || now-lastTurn < 3000 || !busy.compareAndSet(false,true)) return null
         lastTurn = now
         return withTimeoutOrNull(8000) {
             suspendCancellableCoroutine { result ->

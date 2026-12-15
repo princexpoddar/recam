@@ -46,7 +46,7 @@ internal class CameraControls(private val scope: kotlinx.coroutines.CoroutineSco
 
                 message = error ?: "Take saved"
                 if (session.state == SessionState.CAPTURE) {
-                    if (uri != null && error == null) session.recorded(uri) else session.finish()
+                    if (uri != null && error == null) session.recorded(uri) { com.rehearsecam.perception.recordedSound(device.applicationContext,uri) } else session.finish()
                 }
             })
             } catch (e: CancellationException) { busy = false; throw e }

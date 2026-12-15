@@ -1,5 +1,7 @@
 package com.rehearsecam.app
 
+import com.rehearsecam.export.exportTake
+
 import android.Manifest
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -25,7 +27,7 @@ class DeviceCaptureTest {
         ui.waitUntil(if (label == "Continue to setup") 120_000 else 60_000) {
             ui.onAllNodes(match).fetchSemanticsNodes().isNotEmpty()
         }
-        ui.onNode(match).performSemanticsAction(SemanticsActions.OnClick)
+        ui.onNode(match).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
     }
 
     @Test fun rehearsalRecordingPlaybackLogAndDelete() {
@@ -38,15 +40,13 @@ class DeviceCaptureTest {
             action("Prepare shot")
             action("Continue to setup")
             action("Rehearse")
-            ui.waitUntil(90_000) { logDirectory.listFiles().orEmpty().any {
-                it.nameWithoutExtension !in existing && it.length() > 0
-            } }
+            val controller = ui.runOnUiThread { androidx.lifecycle.ViewModelProvider(ui.activity)[SessionController::class.java] }
+            ui.waitUntil(90_000) { ui.runOnUiThread { controller.latest != null } }
             // The emulator has an empty virtual room. Supply a centred pose for verification only.
             fun centredPose() = ui.runOnUiThread {
-                val session = androidx.lifecycle.ViewModelProvider(ui.activity)[SessionController::class.java]
-                val frame = requireNotNull(session.latest)
+                val frame = requireNotNull(controller.latest)
                 val pose = List(33) { i -> com.rehearsecam.contracts.Lm(.45f + (i % 2)*.1f,.32f+i*.011f) }
-                session.observe(frame.copy(tNanos = frame.tNanos + 1, pose = pose))
+                controller.observe(frame.copy(tNanos = frame.tNanos + 1, pose = pose))
             }
             centredPose()
             action("Plan framing")
@@ -57,6 +57,7 @@ class DeviceCaptureTest {
             Thread.sleep(2000) // Record a decodable interval beyond the first keyframe.
             action("Stop take")
             ui.waitUntil(60_000) { ui.onAllNodesWithText("Another take").fetchSemanticsNodes().isNotEmpty() }
+            ui.waitUntil(90_000) { ui.onAllNodes(hasText("Recorded audio ·",substring=true)).fetchSemanticsNodes().isNotEmpty() }
             val uri = (media(context) - uriBefore).single()
             val retriever = MediaMetadataRetriever()
             try {
@@ -111,8 +112,11 @@ class DeviceCaptureTest {
             arrayOf("Pictures/RehearseCam/"),null)?.use { it.count } ?: 0
         val before = count()
         try {
+            action("Travel")
             action("Prepare shot")
             action("Continue to setup")
+            val controller = ui.runOnUiThread { androidx.lifecycle.ViewModelProvider(ui.activity)[SessionController::class.java] }
+            ui.waitUntil(90_000) { ui.runOnUiThread { controller.latest?.audio?.labels?.isNotEmpty() == true } }
             action("Camera controls")
             action("2×")
             action("Six photos")

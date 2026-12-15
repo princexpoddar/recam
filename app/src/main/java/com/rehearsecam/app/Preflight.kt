@@ -55,12 +55,13 @@ internal fun PreflightPanel(context: Context, session: SessionController, contro
     }
     val enoughBattery = system.charging || (system.battery ?: 0) >= 20
     // HD baseline: 8 Mbit/s video plus 128 kbit/s audio, with 50% storage headroom.
-    val required = 8_128_000L * 60 / 8 * 3 / 2
+    val seconds = session.spec.durationS ?: 60
+    val required = 8_128_000L * seconds / 8 * 3 / 2
     val enoughStorage = system.freeBytes >= required
     SideEffect { controls.preflightOk = enoughBattery && enoughStorage }
     Text("Battery ${system.battery ?: "unknown"}% · " + if (system.charging) "charging" else if (enoughBattery) "ready" else "charge to 20%")
-    Text(if (enoughStorage) "Storage ready for a one-minute take" else "Free ${required / 1_000_000} MB for this take")
+    Text(if (enoughStorage) "Storage ready for a $seconds-second take" else "Free ${required / 1_000_000} MB for this take")
     Text(if (!system.dndAccess) "Do Not Disturb access unavailable" else if (system.dndOn) "Do Not Disturb enabled" else "Do Not Disturb is off")
-    Text(if (session.profile == Profile.DANCE && portrait) "Rotate to landscape for dance" else "Orientation ready")
+    Text(if (session.spec.landscape == portrait) "Rotate to ${if (portrait) "landscape" else "portrait"} for this shot" else "Orientation ready")
     Text(window.status)
 }

@@ -1,4 +1,5 @@
 import java.net.URI
+import java.util.zip.ZipFile
 import java.security.MessageDigest
 
 plugins {
@@ -19,7 +20,7 @@ kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.J
 
 dependencies {
     api(project(":contracts"))
-    implementation("com.google.mediapipe:tasks-audio:0.10.29")
+    implementation("org.tensorflow:tensorflow-lite:2.16.1")
     testImplementation("junit:junit:4.13.2")
     implementation("androidx.camera:camera-core:1.5.0")
     implementation("com.google.mediapipe:tasks-vision:0.10.29")
@@ -49,6 +50,11 @@ val prepareModels = tasks.register("prepareModels") {
                     .getInputStream().use { input -> temp.outputStream().use(input::copyTo) }
                 check(digest(temp) == spec.second) { "Checksum mismatch for $name" }
                 temp.copyTo(file, overwrite = true)
+            }
+            if (name == "yamnet") ZipFile(file).use { zip ->
+                zip.getInputStream(zip.getEntry("yamnet_label_list.txt")).use { input ->
+                    directory.resolve("yamnet.labels").outputStream().use(input::copyTo)
+                }
             }
         }
     }

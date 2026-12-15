@@ -1,5 +1,7 @@
 package com.rehearsecam.app
 
+import com.rehearsecam.export.exportTake
+
 import kotlinx.coroutines.launch
 import com.rehearsecam.contracts.Aspect
 import androidx.compose.foundation.layout.*
@@ -45,6 +47,7 @@ internal fun ReviewPanel(session: SessionController, report: TakeReport, directo
     }
     if (status.isNotEmpty()) Text(status)
     Text(report.recommendation)
+    if (session.audioSummary.isNotEmpty()) Text(session.audioSummary)
     var summary by remember(uri) { mutableStateOf("") }
     if (director.available) TextButton(onClick = {
         scope.launch {
