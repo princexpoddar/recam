@@ -8,7 +8,7 @@
 
 iQOO Builders Cup · India Edition · **Productivity**
 
-[Two-page brief](docs/Solake-Brief.pdf) · [Pitch PDF](docs/Solake-Pitch.pdf) · [PowerPoint](docs/Solake-Pitch.pptx) · [Latest APK release](https://github.com/princexpoddar/solake/releases/latest) · [Build from source](#build-and-run)
+[Two-page brief](docs/Solake-Brief.pdf) · [Word](docs/Solake-Brief.docx) · [Pitch PDF](docs/Solake-Pitch.pdf) · [PowerPoint](docs/Solake-Pitch.pptx) · [Latest APK release](https://github.com/princexpoddar/solake/releases/latest) · [Build from source](#build-and-run)
 
 </div>
 
@@ -119,4 +119,4 @@ The [model list](perception/build.gradle.kts) pins Google’s MediaPipe vision m
 
 </details>
 
-**Mithul** built the Android camera, perception, voice and export. **Prabal Poddar** built the framing engine, review, replay tools and interface redesign. [MIT licence](LICENSE)
+**Prabal Poddar** built the framing engine, review, replay tools and interface redesign. **Mithul Nama** built the Android camera, perception, voice and export. [MIT licence](LICENSE)
