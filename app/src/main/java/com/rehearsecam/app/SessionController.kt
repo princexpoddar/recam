@@ -26,6 +26,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
     private val frames = mutableListOf<FrameObs>()
 
     fun select(profile: Profile) { if (state == IDLE) this.profile = profile }
+    fun parse(text: String) = engine.parseCommand(text)
 
     fun configure(device: DeviceProfile) {
         val spec = ShotSpec(profile, emptyList(), emptyMap(), profile == Profile.DANCE, silentDuringTake = profile == Profile.DANCE)

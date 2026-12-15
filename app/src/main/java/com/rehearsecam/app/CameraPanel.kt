@@ -84,6 +84,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
     val voice = remember(context) { com.rehearsecam.voice.VoiceOutput(context) { controls.camera?.torch(it) } }
     DisposableEffect(voice) { onDispose { voice.close() } }
     LaunchedEffect(stage) { if (stage == SessionState.CAPTURE) voice.quiet() }
+    val hold = remember(perception) { com.rehearsecam.voice.GestureHold() }
     LaunchedEffect(perception, voice) {
         perception.frames.collect { frame ->
             observation = frame
@@ -91,6 +92,14 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
             val quietTake = session.state == SessionState.CAPTURE && session.profile == Profile.DANCE
             val visual = session.profile == Profile.SIGN
             val decision = session.decision
+            when (hold.update(frame.hands, frame.tNanos)) {
+                Gesture.THUMB_UP -> dispatch(Command.Start,session,controls,scope)
+                Gesture.OPEN_PALM -> dispatch(Command.Stop,session,controls,scope)
+                Gesture.VICTORY -> dispatch(Command.Photos(1),session,controls,scope)
+                Gesture.CLOSED_FIST -> if (session.state != SessionState.CAPTURE && !controls.busy) session.finish()
+                else -> Unit
+            }
+            if (decision?.fireShutter == true) dispatch(Command.Photos(6),session,controls,scope)
             if (!quietTake && !visual) decision?.utterances?.forEach(voice::speak)
             decision?.findings?.firstOrNull { it.params["onset"] == "true" && it.severity != Priority.INFO }?.let {
                 if (!quietTake) voice.cue(it.severity == Priority.CRITICAL, visual, !visual)
@@ -150,5 +159,6 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
             }
         } }
     }
+
     if (controls.message.isNotBlank()) Text(controls.message)
 }

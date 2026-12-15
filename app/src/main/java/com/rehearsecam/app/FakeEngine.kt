@@ -36,7 +36,8 @@ class FakeEngine @Inject constructor() : Engine {
         "check" -> Command.Check
         "closer" -> Command.Closer
         "wider" -> Command.Wider
-        "photos" -> Command.Photos(6)
+        "photos", "six photos" -> Command.Photos(6)
+        "five photos" -> Command.Photos(5)
         else -> null
     }
     override fun render(finding: Finding) = Utterance(

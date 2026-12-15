@@ -19,6 +19,18 @@ import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    var talkKey: ((Boolean) -> Unit)? = null
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val talk = talkKey
+        val keys = listOf(android.view.KeyEvent.KEYCODE_VOLUME_UP, android.view.KeyEvent.KEYCODE_VOLUME_DOWN,
+            android.view.KeyEvent.KEYCODE_HEADSETHOOK, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        if (talk != null && event.keyCode in keys) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) talk(true)
+            if (event.action == android.view.KeyEvent.ACTION_UP) talk(false)
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { MaterialTheme { SessionScreen() } }
@@ -28,6 +40,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 internal fun SessionScreen(session: SessionController = viewModel()) {
     val stage = session.state
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val controls = rememberCameraControls(stage !in listOf(IDLE, REVIEW), session)
     BackHandler(enabled = stage != IDLE) {
         if (stage == CAPTURE) { if (!controls.busy) controls.stop() } else session.finish()
@@ -51,6 +64,12 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
             session.decision?.utterances?.firstOrNull()?.let { Text(it.text) }
             if (stage == REVIEW) session.report?.let { Text(it.recommendation) }
             if (stage !in listOf(IDLE, REVIEW)) CameraPanel(controls, session)
+            if (stage != IDLE) InputPanel(controls) { text ->
+                val command = session.parse(text)
+                if (command != null) dispatch(command,session,controls,scope)
+                else controls.message = "Unknown command: $text"
+            }
+            if (stage == REVIEW && controls.message.isNotBlank()) Text(controls.message)
             Button(enabled = !controls.busy && (stage !in listOf(ARMED, CAPTURE) || controls.ready),
                 onClick = {
                     when (stage) {

@@ -196,6 +196,7 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
     fun torch(on: Boolean) {
         if (!closed && ::camera.isInitialized && camera.cameraInfo.hasFlashUnit()) camera.cameraControl.enableTorch(on)
     }
+    val zoom: Float get() = camera.cameraInfo.zoomState.value?.zoomRatio ?: 1f
     fun stop() { recording?.stop() }
 
     private fun values(folder: String, ext: String, mime: String) = ContentValues().apply {
