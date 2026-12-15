@@ -19,12 +19,17 @@ class VoiceOutput(context: Context, private val torch: (Boolean) -> Unit) : Auto
     private var closed = false
     private var generation = 0L
     private var lang = Lang.EN
+    private val queuedAt = mutableMapOf<Utterance, Long>()
+    private var speakingSince = 0L
     private val tts = TextToSpeech(context.applicationContext) { status ->
         handler.post { if (!closed && status == TextToSpeech.SUCCESS) { ready = true; language(lang); pump() } }
     }
     init {
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String?) = Unit
+            override fun onStart(id: String?) { handler.post {
+                if (!closed && id == generation.toString()) android.util.Log.i("RehearseCamMetrics",
+                    "instruction_latency_ms=${SystemClock.elapsedRealtime()-speakingSince}")
+            } }
             override fun onDone(id: String?) = complete(id)
             @Deprecated("Required by Android") override fun onError(id: String?) = complete(id)
         })
@@ -38,12 +43,15 @@ class VoiceOutput(context: Context, private val torch: (Boolean) -> Unit) : Auto
     }
     fun speak(item: Utterance) {
         if (closed) return
+        queuedAt[item] = SystemClock.elapsedRealtime()
         if (queue.offer(item, SystemClock.elapsedRealtime())) { generation++; tts.stop() }
         pump()
     }
     private fun pump() {
         if (!ready || closed) return
         val item = queue.next(SystemClock.elapsedRealtime()) ?: return
+        speakingSince = queuedAt.remove(item) ?: SystemClock.elapsedRealtime()
+        queuedAt.entries.removeAll { SystemClock.elapsedRealtime()-it.value > 60_000 }
         if (tts.speak(item.text, TextToSpeech.QUEUE_FLUSH, null, (++generation).toString()) == TextToSpeech.ERROR) {
             queue.done()
         }

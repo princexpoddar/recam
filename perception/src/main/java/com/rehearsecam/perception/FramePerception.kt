@@ -23,6 +23,8 @@ class FramePerception(private val context: Context) : AutoCloseable {
     @Volatile var profile = Profile.DANCE
     @Volatile var thermal = ThermalPolicy.FULL
     private var lastAnalysis = -1L
+    @Volatile var lowHandContrast = false
+        private set
     @Volatile var contrast: Float = 0f
         private set
     private val updates = MutableSharedFlow<FrameObs>(extraBufferCapacity = 4)
@@ -137,7 +139,11 @@ class FramePerception(private val context: Context) : AutoCloseable {
                 } finally { masks.forEach { it.close() } }
                 lastMask = time
             }
-            val q = quality(image, face?.box, pose?.let(::bounds))
+            val palms = if (profile == Profile.SIGN) hands.mapNotNull { hand ->
+                bounds(listOf(0,5,9,13,17).mapNotNull(hand.landmarks::getOrNull))
+            } else emptyList()
+            val q = quality(image, face?.box, pose?.let(::bounds), palms)
+            lowHandContrast = q.handContrast?.let { it < .08f } == true
             contrast = q.contrast
             val obs = FrameObs(image.imageInfo.timestamp, zoom, front, pose, world, hands, face,
                 q.luma, q.chroma, q.sharpness, imu.read(), audio?.latest, mask)

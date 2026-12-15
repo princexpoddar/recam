@@ -33,6 +33,8 @@ import androidx.room.*
     @Upsert fun metric(row: MetricSample)
     @Insert fun event(row: Event)
     @Upsert fun photo(row: Photo)
+    @Query("UPDATE Photo SET qualityScore=:score,reasonsJson=:reason WHERE uri=:uri")
+    fun rankPhoto(uri: String, score: Float, reason: String)
     @Upsert fun report(row: Report)
     @Query("SELECT * FROM Take WHERE sessionId=:session AND mediaUri IS NOT NULL ORDER BY rowid") fun takes(session: String): List<Take>
     @Query("SELECT * FROM Session ORDER BY createdAt DESC") fun sessions(): List<Session>

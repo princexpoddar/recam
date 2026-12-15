@@ -38,6 +38,8 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
     private var bound = emptyArray<UseCase>()
     private var combined = false
     private var fps: Int? = null
+    private var stabilisation = false
+    private var boundStabilisation = false
     private var closed = false
     private var extensions: androidx.camera.extensions.ExtensionsManager? = null
     private var photoMode = CaptureMode.NONE
@@ -76,6 +78,7 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
         val next = if (previous == CameraSelector.DEFAULT_BACK_CAMERA) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
         require(provider.hasCamera(next)) { "Other lens unavailable" }
         selector = next
+        stabilisation = false
         fps = null
         photoMode = CaptureMode.NONE
         try { bind() } catch (e: Exception) { selector = previous; bind(); throw e }
@@ -105,9 +108,14 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
             } finally { image.close() }
         }
         still = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
-        val recorder = Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.HD,
+        val recorder = Recorder.Builder().setQualitySelector(QualitySelector.fromOrderedList(
+            listOf(Quality.UHD, Quality.FHD, Quality.HD, Quality.SD),
             FallbackStrategy.lowerQualityOrHigherThan(Quality.HD))).build()
-        video = VideoCapture.Builder(recorder).apply { fps?.let { setTargetFrameRate(Range(it, it)) } }.build()
+        video = VideoCapture.Builder(recorder).apply {
+            fps?.let { setTargetFrameRate(Range(it, it)) }
+            setVideoStabilizationEnabled(stabilisation)
+        }.build()
+        boundStabilisation = stabilisation
         val groups = when {
             photoOnly -> listOf(arrayOf<UseCase>(preview, still))
             videoOnly -> listOf(arrayOf<UseCase>(preview, video), arrayOf<UseCase>(video))
@@ -163,6 +171,9 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
                 require(camera.cameraInfo.isLowLightBoostSupported) { "Low-light boost unavailable" }
                 camera.cameraControl.enableLowLightBoostAsync(command.on).await()
             }
+            is CameraCommand.SetStabilisation -> {
+                stabilisation = command.on && Recorder.getVideoCapabilities(camera.cameraInfo).isStabilizationSupported
+            }
             is CameraCommand.SetFps -> {
                 if (fps == command.fps) return@withContext
                 check(recording == null) { "Frame rate changes apply before recording" }
@@ -209,8 +220,14 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
     val supportsBoost get() = ::camera.isInitialized && camera.cameraInfo.isLowLightBoostSupported
     val supervisesVideo get() = ::video.isInitialized && video in bound && bound.any { it is ImageAnalysis }
 
-    fun start(onStarted: () -> Unit, onProgress: (Long,Long) -> Unit, onFinish: (Uri?, String?) -> Unit) {
+    fun start(onStarted: () -> Unit, onProgress: (Long,Long,Double?) -> Unit, onFinish: (Uri?, String?) -> Unit) {
         check(recording == null)
+        if (boundStabilisation != stabilisation) {
+            try { bind() } catch (e: IllegalArgumentException) {
+                stabilisation = false
+                bind()
+            }
+        }
         if (video !in bound) bind(videoOnly = true)
         val output = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
             .setContentValues(values("Movies", "mp4", "video/mp4")).build()
@@ -222,7 +239,9 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
             when (event) {
                 is VideoRecordEvent.Start -> if (!closed) onStarted()
                 is VideoRecordEvent.Status -> if (!closed) onProgress(event.recordingStats.recordedDurationNanos/1_000_000,
-                    event.recordingStats.numBytesRecorded)
+                    event.recordingStats.numBytesRecorded, event.recordingStats.audioStats.let { audio ->
+                        audio.audioAmplitude.takeIf { audio.audioState == AudioStats.AUDIO_STATE_ACTIVE && it in 0.0..1.0 }
+                    })
                 is VideoRecordEvent.Finalize -> {
                     recording = null
                     if (event.hasError()) onFinish(null, "Recording failed (${event.error})")

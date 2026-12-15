@@ -107,15 +107,22 @@ class DeviceCaptureTest {
                         metadata.setDataSource(context,exported)
                         val frame = requireNotNull(metadata.getFrameAtTime(500_000))
                         assertEquals(portrait,frame.height > frame.width)
+                        assertEquals(1080,minOf(frame.height,frame.width))
+                        assertEquals(1920,maxOf(frame.height,frame.width))
                         assertTrue(metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() in 800..1400)
                     } finally { metadata.release() }
                 } finally { context.contentResolver.delete(exported,null,null) }
             }
             action("Another take")
+            ui.onNodeWithText("Rehearse").assertExists()
             action("End session")
             val session = archive.sessions().single { it.id !in existing }
             val log = File(logDirectory,"${session.id}.jsonl")
             val frames = ContractJson.decodeLines(log.readText())
+            val take = archive.takes(session.id).single()
+            assertTrue(archive.hasTakeLog(take.id))
+            val captureFrames = ContractJson.decodeLines(File(logDirectory,"${take.id}.jsonl").readText())
+            assertTrue(captureFrames.all { it.tNanos in 0..(take.durationMs+100)*1_000_000 })
             assertTrue(frames.size > 1)
             assertEquals(frames,ContractJson.decodeLines(ContractJson.encodeLines(frames)))
             archive.delete(session.id)
@@ -136,6 +143,8 @@ class DeviceCaptureTest {
             arrayOf("Pictures/RehearseCam/"),null)?.use { it.count } ?: 0
         val before = count()
         try {
+            action("Strict · ±2°")
+            action("Relaxed · ±8°")
             action("Travel")
             action("Prepare shot")
             action("Continue to setup")
@@ -156,6 +165,7 @@ class DeviceCaptureTest {
             action("2×")
             action("Six photos")
             ui.waitUntil(90_000) { ui.onAllNodesWithText("Saved 6 photos").fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(3, ui.runOnUiThread { controller.bestPhotos.size })
             assertEquals(before+6,count())
             action("End session")
             archive.delete(archive.sessions().single { it.id !in existing }.id)

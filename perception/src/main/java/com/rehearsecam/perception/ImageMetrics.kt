@@ -3,10 +3,11 @@ package com.rehearsecam.perception
 import androidx.camera.core.ImageProxy
 import com.rehearsecam.contracts.*
 
-internal data class Quality(val luma: LumaStats, val chroma: ChromaStats, val sharpness: Float, val contrast: Float)
+internal data class Quality(val luma: LumaStats, val chroma: ChromaStats, val sharpness: Float, val contrast: Float,
+    val handContrast: Float?)
 
 /** Samples the YUV planes before conversion. ROI input uses upright, unmirrored crop coordinates. */
-internal fun quality(image: ImageProxy, face: NormRect?, subject: NormRect?): Quality {
+internal fun quality(image: ImageProxy, face: NormRect?, subject: NormRect?, palms: List<NormRect> = emptyList()): Quality {
     val crop = image.cropRect
     val rotation = image.imageInfo.rotationDegrees
     val planes = image.planes
@@ -17,6 +18,7 @@ internal fun quality(image: ImageProxy, face: NormRect?, subject: NormRect?): Qu
     }
     fun inside(x: Float, y: Float, box: NormRect?) = box != null && x in box.x0..box.x1 && y in box.y0..box.y1
     var total = 0; var count = 0; var high = 0; var low = 0; var squares = 0.0
+    var palmSum = 0; var palmCount = 0; var backgroundSum = 0; var backgroundCount = 0
     var faceSum = 0; var faceCount = 0; var leftSum = 0; var leftCount = 0; var cb = 0; var cr = 0
     var lapSum = 0.0; var lapSquares = 0.0; var lapCount = 0
     for (y in crop.top + 1 until crop.bottom - 1 step 4) for (x in crop.left + 1 until crop.right - 1 step 4) {
@@ -26,6 +28,10 @@ internal fun quality(image: ImageProxy, face: NormRect?, subject: NormRect?): Qu
         val py = when (rotation) { 90 -> u; 180 -> 1-v; 270 -> 1-u; else -> v }
         val value = sample(0,x,y)
         count++; total += value; squares += value.toDouble()*value
+        if (palms.isNotEmpty()) {
+            if (palms.any { inside(px,py,it) }) { palmSum += value; palmCount++ }
+            else if (!inside(px,py,subject)) { backgroundSum += value; backgroundCount++ }
+        }
         if (value >= 250) high++
         if (value <= 5) low++
         if (inside(px,py,face)) {
@@ -47,5 +53,7 @@ internal fun quality(image: ImageProxy, face: NormRect?, subject: NormRect?): Qu
     val sharpness = (lapSquares/lapCount.coerceAtLeast(1) - avgLap*avgLap).coerceAtLeast(0.0)
     val contrast = kotlin.math.sqrt((squares/count.coerceAtLeast(1)/(255.0*255) - global*global).coerceAtLeast(0.0))
     fun chroma(sum: Int) = if (faceCount > 0) (sum.toFloat()/faceCount-128f)/255f else null
-    return Quality(luma, ChromaStats(chroma(cb), chroma(cr)), sharpness.toFloat(),contrast.toFloat())
+    val handContrast = if (palmCount > 4 && backgroundCount > 4)
+        kotlin.math.abs(palmSum.toFloat()/palmCount - backgroundSum.toFloat()/backgroundCount)/255f else null
+    return Quality(luma, ChromaStats(chroma(cb), chroma(cr)), sharpness.toFloat(),contrast.toFloat(),handContrast)
 }

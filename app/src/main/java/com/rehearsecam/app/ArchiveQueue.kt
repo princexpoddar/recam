@@ -19,6 +19,14 @@ class ArchiveQueue @Inject constructor(@ApplicationContext context: Context) : A
             catch (e: Exception) { error.value = e.message ?: "Session storage failed" }
         }
     }
-    fun refresh() = submit { history.value = sessions() }
+    val takesBySession = MutableStateFlow(emptyMap<String,List<com.rehearsecam.data.Take>>())
+    val availableLogs = MutableStateFlow(emptySet<String>())
+    fun refresh() = submit {
+        val rows = sessions()
+        val groups = rows.associate { it.id to takes(it.id) }
+        availableLogs.value = groups.values.flatten().filter { hasTakeLog(it.id) }.map { it.id }.toSet()
+        takesBySession.value = groups
+        history.value = rows
+    }
     override fun close() { submit { close() }; worker.shutdown() }
 }

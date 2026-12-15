@@ -39,6 +39,23 @@ class DetectorsTest {
     private fun List<Frame>.onsets(code: String) = flatMap { f -> f.of(code).filter { it.params[ONSET] == "true" }.map { f.t to it } }
     private val frame = 1 / 15.0
 
+    @Test fun cameraLevelToleranceAndSpeechRearm() {
+        val base = gen.generate(checkNotNull(Scenarios.byName("clean"))).frames.first()
+        for ((mode, tolerance) in com.rehearsecam.contracts.LevelMode.entries.map { it to it.toleranceDegrees.toFloat() }) {
+            val spec = ShotSpec(Profile.TALK,emptyList(),emptyMap(),false,levelMode=mode)
+            val framing = Framing(spec)
+            var tick = 0L
+            fun sample(degrees: Float, count: Int): List<Framing.Result> = List(count) {
+                framing.update(base.copy(tNanos=tick++*100_000_000L,imu=base.imu.copy(rollDeg=degrees)),SessionState.PREFLIGHT)
+            }
+            assertTrue(sample(tolerance,15).all { r -> r.findings.none { it.code == TILT } })
+            val tilted = sample(tolerance+2,180)
+            assertEquals(1,tilted.flatMap { it.utterances }.count { it.findingCode == TILT })
+            sample(0f,15)
+            assertEquals(1,sample(-tolerance-2,15).flatMap { it.utterances }.count { it.findingCode == TILT })
+        }
+    }
+
     @Test
     fun cleanTakeIsQuietForEveryProfileAndState() {
         for (p in Profile.entries) for (state in SessionState.entries) {

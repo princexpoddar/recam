@@ -42,7 +42,15 @@ class MainActivity : ComponentActivity() {
 internal fun SessionScreen(session: SessionController = viewModel()) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val director = remember(context) { com.rehearsecam.director.LocalDirector(context.applicationContext) }
-    DisposableEffect(director) { director.prepare(); onDispose { director.close() } }
+    val power = remember(context) { context.getSystemService(android.os.PowerManager::class.java) }
+    DisposableEffect(director) {
+        val listener = android.os.PowerManager.OnThermalStatusChangedListener {
+            director.thermal(it >= android.os.PowerManager.THERMAL_STATUS_SEVERE)
+        }
+        power.addThermalStatusListener(context.mainExecutor,listener)
+        director.thermal(power.currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_SEVERE)
+        onDispose { power.removeThermalStatusListener(listener); director.close() }
+    }
     val preferences = remember { context.getSharedPreferences("camera-guidance", android.content.Context.MODE_PRIVATE) }
     LaunchedEffect(session) {
         session.setLevelMode(if (preferences.getBoolean("strict-level", false)) com.rehearsecam.contracts.LevelMode.STRICT
@@ -89,6 +97,7 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
                     }
                 }
             }
+            if (stage == SETUP) ShotOptions(session)
             if (session.profile == Profile.TALK && stage in listOf(IDLE, SETUP))
                 OutlinedTextField(session.script, { session.script = it }, label = { Text("Teleprompter script") })
             if (session.prompt.isNotBlank()) Text(session.prompt)

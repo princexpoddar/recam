@@ -36,7 +36,7 @@ internal fun dispatch(command: Command, session: SessionController, controls: Ca
             device.execute(CameraCommand.SetZoom(device.zoom * if (command == Command.Closer) 1.15f else 1f/1.15f))
         }
         is Command.Photos -> if (session.state in listOf(SETUP,REHEARSAL,ARMED)) cameraAction(controls,scope) {
-            device.burst(command.n.coerceIn(1,8)) { uri,mode,zoom -> session.archive?.submit { photo(uri,mode,zoom) } }
+            controls.message = "Saved ${session.capturePhotos(device,command.n.coerceIn(1,8))} photos"
         }
     }
 }

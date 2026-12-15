@@ -76,8 +76,19 @@ class SessionArchive(private val context: Context) : AutoCloseable {
         take = null
         writer?.flush()
     }
-    fun reviseAudio(session: String, uri: Uri, frames: List<FrameObs>, report: TakeReport) {
+    fun reviseAudio(session: String, uri: Uri, frames: List<FrameObs>, report: TakeReport, offsetNs: Long = 0) {
         val row = dao.recorded(session,uri.toString()) ?: return
+        if (frames.isEmpty()) return
+        val takeFile = file(row.id)
+        if (takeFile.exists()) {
+            val tempTake = File.createTempFile("capture-", ".jsonl",directory)
+            try {
+                tempTake.bufferedWriter().use { out ->
+                    frames.forEach { f -> out.appendLine(ContractJson.encodeFrame(f.copy(tNanos = offsetNs + f.tNanos - frames.first().tNanos))) }
+                }
+                android.system.Os.rename(tempTake.absolutePath,takeFile.absolutePath)
+            } finally { tempTake.delete() }
+        }
         val updates = frames.associateBy { it.tNanos }
         val path = file(session)
         val temp = File.createTempFile("audio-", ".jsonl",directory)
@@ -114,6 +125,7 @@ class SessionArchive(private val context: Context) : AutoCloseable {
         val id = current ?: return
         dao.photo(Photo(UUID.randomUUID().toString(), id, uri.toString(), mode.name, zoom, null, null))
     }
+    fun rankPhoto(uri: Uri, rank: RankedPhoto) = dao.rankPhoto(uri.toString(),rank.score,ContractJson.json.encodeToString(listOf(rank.reason)))
     fun takes(session: String) = dao.takes(session)
     fun hasTakeLog(id: String) = file(id).exists()
     fun sessions() = dao.sessions()

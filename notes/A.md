@@ -42,4 +42,10 @@ The Android 14 emulator completed a CameraX recording with audio, two reframed e
 
 ## Contract-change requests
 
-R2 (stabilisation) can be added jointly at integration. The device currently leaves stabilisation at the CameraX default. Both tracks can continue using the frozen command types.
+R2 is wired from mode policy to CameraX. Recording applies the latest requested stabilization if the camera advertises support.
+
+### Track A handoff
+
+Use the individual video log exported under Saved sessions for the evaluation. `FrameObs.tNanos` in that file measures elapsed video time. Logs can begin after time zero or contain gaps. Preserve those offsets when replaying or grading. Existing session-level exports keep the camera clock and may include several takes. `recordedLandscape` is populated from the saved file when postprocessing completes.
+
+CameraX owns the microphone while filming. Live peak amplitude drives quiet/clipping indications and Talk script pacing. Wind classification uses the recorded audio. The profiler and install instructions are in `app/kit/README.md`. Physical checks still include lens switching, acoustic feedback, 15 Hz tracking, local Gemma latency and ten-minute thermal/battery measurements.

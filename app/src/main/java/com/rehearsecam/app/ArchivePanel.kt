@@ -19,9 +19,31 @@ internal fun ArchivePanel(storage: ArchiveQueue) {
     TextButton(onClick = { expanded = !expanded; if (expanded) storage.refresh() }) { Text("Saved sessions") }
     if (!expanded) return
     val list by storage.history.collectAsState()
+    val takes by storage.takesBySession.collectAsState()
+    val logs by storage.availableLogs.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
     if (list.isEmpty()) Text("No saved sessions")
     list.forEach { row ->
         Text("${row.profile} · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(row.createdAt))}")
+        val saved = takes[row.id].orEmpty()
+        val best = saved.filter { it.durationMs > 0 }.maxByOrNull { it.takeScore }
+        saved.forEachIndexed { i, take ->
+            val label = "Take ${i+1}" + if (saved.size > 1 && take.id == best?.id) " · Best score" else ""
+            Text("$label · ${(take.takeScore*100).toInt()}%")
+            Row {
+                TextButton(onClick = {
+                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                        .setDataAndType(android.net.Uri.parse(take.mediaUri),"video/mp4")
+                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    try { context.startActivity(intent) }
+                    catch (_: android.content.ActivityNotFoundException) { storage.error.value = "Install a video player to open this take." }
+                }) { Text("Play take") }
+                if (take.id in logs) TextButton(onClick = {
+                    selected = take.id
+                    save.launch("take-${take.id}.jsonl")
+                }) { Text("Export take log") }
+            }
+        }
         Row {
             TextButton(onClick = { selected = row.id; save.launch("RehearseCam-${row.id}.jsonl") }) { Text("Export JSONL") }
             TextButton(onClick = { storage.submit { delete(row.id) }; storage.refresh() }) { Text("Delete session") }

@@ -153,6 +153,7 @@ private fun describe(c: CameraCommand): String = when (c) {
     is CameraCommand.SetMode -> "mode=${c.mode}"
     is CameraCommand.LowLightBoost -> "lowlight=${c.on}"
     is CameraCommand.SetFps -> "fps=${c.fps}"
+    is CameraCommand.SetStabilisation -> "stabilisation=${c.on}"
 }
 
 private fun parseOptions(rest: List<String>): Map<String, String>? {
