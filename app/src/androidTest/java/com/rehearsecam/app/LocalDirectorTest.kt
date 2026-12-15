@@ -9,6 +9,16 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class LocalDirectorTest {
+    @Test fun incompatibleCpuKeepsTheOfflineFallback() = runBlocking {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        LocalDirector(context).use { director ->
+            assumeTrue(director.status.value.contains("unavailable on this CPU"))
+            assertFalse(director.available)
+            director.prepare()
+            assertNull(director.turn("Make a cinematic shot"))
+        }
+    }
+
     /** Opt in by provisioning director.litertlm on a model-enabled build. */
     @Test fun provisionedModelRunsALocalTurn() = runBlocking {
         val context=InstrumentationRegistry.getInstrumentation().targetContext

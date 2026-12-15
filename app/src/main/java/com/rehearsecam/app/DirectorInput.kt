@@ -13,10 +13,18 @@ internal suspend fun runDirector(context: Context, text: String, director: Local
     val source = session.media
     val device = controls.camera
     val original = session.spec
+    val request = SetupRequest.parse(text)
+    fun respectRequest(spec: ShotSpec) = spec.copy(
+        landscape=request.landscape ?: spec.landscape,
+        mustVisible=if (request.fullBody) (spec.mustVisible + "full_body").distinct() else spec.mustVisible,
+        style=if (request.cinematic) "cinematic" else spec.style)
     fun fallback() {
         val command = session.parse(text)
         if (command != null) dispatch(command,session,controls,scope)
-        else controls.message = "Try “rehearse”, “wider”, “start”, “stop”, or “six photos”."
+        else if (stage == SessionState.SETUP && request.label != null) {
+            session.changeSpec(respectRequest(original.copy(profile=Profile.TRAVEL,silentDuringTake=false)))
+            session.askForRegion(requireNotNull(request.label))
+        } else controls.message = "Try “rehearse”, “wider”, “start”, “stop”, or “six photos”."
     }
     if (!director.available) { fallback(); return }
     val jpeg = if (stage == SessionState.SETUP) controls.keyframe?.invoke() else null
@@ -32,10 +40,15 @@ internal suspend fun runDirector(context: Context, text: String, director: Local
     }
     val actions = try { DirectorTools.decode(reply,stage,original,device?.profile,regions,device?.supportsBoost==true,jpeg!=null) }
         catch (e: RuntimeException) { fallback(); return }
+    val requestedRegions = linkedSetOf<String>()
+    request.label?.let(requestedRegions::add)
     for (action in actions) {
         if (session.state != stage || controls.camera !== device) return
         when (action) {
-            is Action.Spec -> session.changeSpec(action.value)
+            is Action.Spec -> {
+                session.changeSpec(respectRequest(action.value))
+                requestedRegions.addAll(action.requestedRegions)
+            }
             is Action.Camera -> device?.execute(action.command)
             is Action.Speak -> { controls.message=action.words.text; controls.say?.invoke(action.words) }
             is Action.Run -> dispatch(action.command,session,controls,scope)
@@ -51,4 +64,5 @@ internal suspend fun runDirector(context: Context, text: String, director: Local
             }
         }
     }
+    requestedRegions.firstOrNull { it !in session.spec.keepClear }?.let(session::askForRegion)
 }

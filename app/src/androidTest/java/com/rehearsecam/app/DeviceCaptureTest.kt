@@ -141,6 +141,17 @@ class DeviceCaptureTest {
             action("Continue to setup")
             val controller = ui.runOnUiThread { androidx.lifecycle.ViewModelProvider(ui.activity)[SessionController::class.java] }
             ui.waitUntil(90_000) { ui.runOnUiThread { controller.latest?.audio?.labels?.isNotEmpty() == true } }
+            action("Voice and text commands")
+            ui.onNode(hasSetTextAction()).performTextInput("A cinematic portrait. Keep the waterfall clear.")
+            action("Run command")
+            ui.waitUntil(30_000) { ui.onAllNodesWithTag("mark-region").fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithTag("mark-region").performScrollTo().performTouchInput {
+                click(percentOffset(.2f,.2f)); click(percentOffset(.75f,.8f))
+            }
+            val protected = ui.runOnUiThread { controller.spec }
+            assertEquals("cinematic",protected.style)
+            assertFalse(protected.landscape)
+            assertTrue(requireNotNull(protected.keepClear["waterfall"]).x1 > .7f)
             action("Camera controls")
             action("2×")
             action("Six photos")

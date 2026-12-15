@@ -4,7 +4,7 @@ import com.rehearsecam.contracts.*
 import kotlinx.serialization.json.*
 
 sealed interface Action {
-    data class Spec(val value: ShotSpec): Action
+    data class Spec(val value: ShotSpec, val requestedRegions: List<String> = emptyList()): Action
     data class Camera(val command: CameraCommand): Action
     data class Speak(val words: Utterance): Action
     data class Rehearse(val seconds: Int): Action
@@ -15,8 +15,11 @@ sealed interface Action {
 /** Validate the whole response before any side effects. Validate each request against the live state. */
 object DirectorTools {
     const val schema = """Return only a JSON array of up to four objects {"name":"tool","args":{}}.
-Tools: set_profile(name=dance|sign|talk|travel|cooking|product), set_shot_spec(must_visible=[strings],keep_clear=[labels],orientation=portrait|landscape,style=string,duration_s=integer,preset=string,alert_policy=silent|normal), mark_keep_clear(label,box=[x0,y0,x1,y1]), choose_pose_template(id=three_quarter|front_relaxed|arms_up|hand_on_hip), set_zoom(ratio), set_exposure_bias(steps), set_mode(mode), meter_on(region=face|hands|object|box,box optional), low_light_boost(on), say(text,priority=info|guidance), request_rehearsal(duration_s), capture_burst(n), start_recording(), stop_recording(), export_reframe(aspect=16:9|9:16).
-Only mark objects visible in the supplied image. Coordinates range from 0 to 1, top left origin. Use at most 18 words for say."""
+Every item has exactly two keys, "name" and "args". Example for a talking-head portrait:
+[{"name":"set_profile","args":{"name":"talk"}},{"name":"set_shot_spec","args":{"orientation":"portrait","must_visible":["face"]}}]
+Use only requested options. Portrait means orientation="portrait". Use full_body for a whole person. Put background objects in keep_clear.
+Tools: set_profile(name=dance|sign|talk|travel|cooking|product), set_shot_spec(must_visible=[strings],keep_clear=[labels],orientation=portrait|landscape,style=string,duration_s=integer,preset=string,alert_policy=silent|normal), mark_keep_clear(label,box_2d=[y_min,x_min,y_max,x_max]), choose_pose_template(id=three_quarter|front_relaxed|arms_up|hand_on_hip), set_zoom(ratio), set_exposure_bias(steps), set_mode(mode), meter_on(region=face|hands|object|box,box optional), low_light_boost(on), say(text,priority=info|guidance), request_rehearsal(duration_s), capture_burst(n), start_recording(), stop_recording(), export_reframe(aspect=16:9|9:16).
+Only mark objects visible in the supplied image. Use integer box_2d coordinates from 0 to 1000 with top-left origin. Use at most 18 words for say."""
     fun decode(raw: String, state: SessionState, original: ShotSpec, device: DeviceProfile?,
         regions: Map<String,NormRect>, boost: Boolean, hasImage: Boolean): List<Action> {
         require(raw.length <= 16000)
@@ -37,7 +40,7 @@ Only mark objects visible in the supplied image. Coordinates range from 0 to 1, 
                 val v = it.jsonPrimitive
                 require(v.isString && v.content.length in 1..64); v.content
             }
-            fun changed(value: ShotSpec): Action { require(setup); spec = value; return Action.Spec(value) }
+            fun changed(value: ShotSpec, regions: List<String> = emptyList()): Action { require(setup); spec = value; return Action.Spec(value,regions) }
             when (val name = call.getValue("name").jsonPrimitive.content) {
                 "set_profile" -> { fields("name"); val p = Profile.valueOf(str("name").uppercase())
                     changed(spec.copy(profile=p,silentDuringTake=p==Profile.DANCE,landscape=p==Profile.DANCE)) }
@@ -51,13 +54,29 @@ Only mark objects visible in the supplied image. Coordinates range from 0 to 1, 
                         landscape=orientation?.let { it=="landscape" } ?: spec.landscape,
                         style=a["style"]?.let { str("style") } ?: spec.style, preset=a["preset"]?.let { str("preset") } ?: spec.preset,
                         durationS=a["duration_s"]?.let { number("duration_s").coerceIn(1,3600) } ?: spec.durationS,
-                        silentDuringTake=alerts?.let { it=="silent" } ?: spec.silentDuringTake))
+                        silentDuringTake=alerts?.let { it=="silent" } ?: spec.silentDuringTake),keep.orEmpty())
                 }
-                "mark_keep_clear" -> { fields("label","box"); require(hasImage)
-                    val coords = a.getValue("box").jsonArray.also { require(it.size==4) }.map {
-                        val n=it.jsonPrimitive; require(!n.isString && n.float.isFinite()); n.float.coerceIn(0f,1f) }
-                    val (x,y,r,b)=coords; require(r>x && b>y)
-                    changed(spec.copy(keepClear=spec.keepClear + (str("label") to NormRect(x,y,r,b)))) }
+                "mark_keep_clear" -> {
+                    require(hasImage)
+                    val key = if ("box_2d" in a) "box_2d" else "box"
+                    fields("label",key)
+                    val values = a.getValue(key).jsonArray.also { require(it.size == 4) }.map {
+                        val v = it.jsonPrimitive
+                        require(!v.isString && v.float.isFinite())
+                        v
+                    }
+                    // Gemma may use its native thousandths even when it names the argument "box".
+                    val native = key == "box_2d" || values.any { it.float > 1 } && values.all { it.intOrNull != null }
+                    val region = if (native) {
+                        val (top,left,bottom,right) = values.map { v -> v.int.also { require(it in 0..1000) } / 1000f }
+                        NormRect(left,top,right,bottom)
+                    } else {
+                        val (left,top,right,bottom) = values.map { it.float.coerceIn(0f,1f) }
+                        NormRect(left,top,right,bottom)
+                    }
+                    require(region.x1 > region.x0 && region.y1 > region.y0)
+                    changed(spec.copy(keepClear=spec.keepClear + (str("label") to region)))
+                }
                 "choose_pose_template" -> { fields("id"); val id=str("id")
                     require(id in setOf("front_relaxed","arms_up","three_quarter","hand_on_hip")); changed(spec.copy(style=id)) }
                 "say" -> { fields("text","priority"); require(state != SessionState.CAPTURE)

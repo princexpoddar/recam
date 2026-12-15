@@ -21,6 +21,18 @@ class DirectorToolsTest {
         assertEquals(NormRect(.55f,.05f,.95f,.7f),shot.keepClear["waterfall"])
         assertThrows(IllegalArgumentException::class.java) { decode(request,false) }
     }
+    @Test fun retainExplicitSetupPreferencesOnFallback() {
+        val request=SetupRequest.parse("Take a cinematic portrait. Keep my full body visible and the waterfall clear.")
+        assertEquals(SetupRequest("waterfall",false,true,true),request)
+        assertEquals("background",SetupRequest.parse("Don't block the background.").label)
+        assertNull(SetupRequest.parse("check").label)
+    }
+    @Test fun convertNativeGemmaDetectionToUnmirroredPreview() {
+        for (key in listOf("box","box_2d")) {
+            val action = decode("""[{"name":"mark_keep_clear","args":{"label":"television","$key":[267,391,545,875]}}]""").single() as Action.Spec
+            assertEquals(NormRect(.391f,.267f,.875f,.545f),action.value.keepClear["television"])
+        }
+    }
     @Test fun rejectStaleAndOverlongTurns() {
         assertThrows(IllegalArgumentException::class.java) { decode(request,state=SessionState.CAPTURE) }
         val five = "[" + List(5) { """{"name":"capture_burst","args":{"n":1}}""" }.joinToString(",") + "]"

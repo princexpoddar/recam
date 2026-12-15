@@ -23,11 +23,15 @@ A separate manual take lasted 9.029 seconds at 1280×720. This emulator uses the
 
 The default build supports locally installed Gemma E2B. The director receives a setup keyframe and validates up to four actions. State, capability, numeric bounds and turn timing constrain execution. Grammar commands remain available during warm-up and after a timeout. Generated review summaries select facts from the measured report.
 
+A Travel request such as “Take a cinematic portrait and keep the waterfall clear” also works through the offline fallback. When a turn has no usable coordinates, the user marks two corners in the preview. The app converts front-camera taps to the unmirrored observation coordinates and draws the protected region. Explicit portrait or landscape instructions take precedence over a suggested model orientation.
+
 Media3 exports the review trim with interpolated crop and roll keys. A take without camera observations uses a centre crop. Setup and rehearsal use YAMNet with the microphone. During recording CameraX owns the microphone. Review decodes the saved audio track and aligns YAMNet labels and measured levels to the captured observations. Travel uses selfie segmentation at one-second intervals before capture and two-second intervals during capture. Thermal pressure suspends segmentation.
 
 The Talk profile offers a paced script. The language selector configures the engine templates, on-device recognizer and TTS voice. Build and install both variants using the [offline kit instructions](../app/kit/README.md).
 
 The team still needs real, independently labelled takes for Table 11. The recording and label pairs feed `:engine:harness:run --args="metrics <directory>"`. Device timing, vendor extensions and the target-phone demo need physical measurements.
+
+The Android 14 emulator completed a CameraX recording with audio, two reframed exports, a six-photo Travel burst and session deletion in airplane mode. A separate red/blue test clip verifies that each exported aspect moves across the image. The default x86 emulator omits AVX. Installing the Gemma file on that CPU exercises the offline fallback. A Windows CPU run using the same Gemma weights located the television in a frame from the emulator camera. The director converts Gemma's top/left/bottom/right thousandths to the shared normalized rectangle.
 
 ### Integration agreements
 

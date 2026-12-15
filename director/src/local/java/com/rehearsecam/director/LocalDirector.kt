@@ -18,9 +18,22 @@ class LocalDirector(context: Context) : AutoCloseable {
     @Volatile private var conversation: Conversation? = null
     private var engine: Engine? = null
     private var lastTurn = -3000L
-    private val condition = kotlinx.coroutines.flow.MutableStateFlow(if (model.isFile) "Loading local director…" else "")
+    // LiteRT-LM 0.13.1 executes AVX in its x86_64 JNI library initializer, before Kotlin can catch an error.
+    private val nativeSupported = when (android.os.Build.SUPPORTED_ABIS.firstOrNull()) {
+        "arm64-v8a" -> true
+        "x86_64" -> runCatching {
+            File("/proc/cpuinfo").useLines { lines -> lines.firstOrNull { it.startsWith("flags") }
+                ?.substringAfter(':')?.split(Regex("\\s+"))?.contains("avx") == true }
+        }.getOrDefault(false)
+        else -> false
+    }
+    private val condition = kotlinx.coroutines.flow.MutableStateFlow(when {
+        !model.isFile -> ""
+        !nativeSupported -> "Local model unavailable on this CPU. Voice shortcuts are ready."
+        else -> "Loading local director…"
+    })
     val status: kotlinx.coroutines.flow.StateFlow<String> get() = condition
-    val available get() = model.isFile
+    val available get() = model.isFile && nativeSupported
     fun prepare() {
         if (!available) return
         worker.execute {
@@ -41,7 +54,7 @@ class LocalDirector(context: Context) : AutoCloseable {
                 result.invokeOnCancellation { conversation?.cancelProcess() }
                 worker.execute {
                     try {
-                        val reply = engine?.createConversation()?.use { c ->
+                        val reply = engine?.createConversation(ConversationConfig(samplerConfig = SamplerConfig(1,1.0,0.1,1)))?.use { c ->
                             conversation=c
                             if (!result.isActive) return@use null
                             val content = buildList<Content> {

@@ -66,6 +66,17 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         private set
     private var device: DeviceProfile? = null
     private var reviewedFrames: List<FrameObs> = emptyList()
+    var regionToMark by mutableStateOf<String?>(null)
+        private set
+    fun askForRegion(label: String) {
+        if (state == SETUP) regionToMark = label
+    }
+    fun markRegion(box: NormRect) {
+        val label = regionToMark ?: return
+        if (state == SETUP) changeSpec(spec.copy(keepClear=spec.keepClear + (label to box)))
+        regionToMark = null
+    }
+    fun cancelRegion() { regionToMark = null }
     var latest: FrameObs? = null
         private set
     fun crops(aspect: Aspect, width: Int, height: Int) = engine.solveReframe(reviewedFrames, aspect, width, height)
@@ -109,7 +120,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         state = when (state) {
             IDLE -> PREFLIGHT
             PREFLIGHT -> SETUP
-            SETUP -> { plan = null; REHEARSAL }
+            SETUP -> { plan = null; regionToMark = null; REHEARSAL }
             REHEARSAL -> {
                 val previous = plan
                 val result = if (previous != null) engine.verify(frames) else null
@@ -121,6 +132,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
                 if (verified) ARMED else REHEARSAL
             }
             ARMED -> {
+                prompt = ""
                 recordedMs = 0
                 recordingStart = System.nanoTime() / 1_000_000
                 gaps.clear(); gapStart = if (paused) 0L else null
@@ -128,6 +140,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
                 CAPTURE
             }
             CAPTURE -> {
+                prompt = ""
                 closeGap()
                 reviewedFrames = frames.toList()
                 val reviewed = engine.review(reviewedFrames)
@@ -189,6 +202,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         id = java.util.UUID.randomUUID().toString()
         reviewedFrames = emptyList()
         latest = null
+        regionToMark = null
         device = null
         media = null
         plan = null

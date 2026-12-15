@@ -184,6 +184,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
         Box(Modifier.aspectRatio(if (portrait) 9f/16 else 16f/9, matchHeightConstraintsFirst = true)) {
             AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
             LandmarkOverlay(observation, session.decision)
+            if (stage == SessionState.SETUP) KeepClearOverlay(session,observation?.frontCamera == true)
             if (session.profile == Profile.TALK && session.script.isNotBlank() && stage == SessionState.CAPTURE) {
                 val lines = remember(session.script) { session.script.trim().split(Regex("\\s+")).chunked(8) }
                 var line by remember { mutableIntStateOf(0) }
@@ -219,6 +220,15 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
     }
     if (controls.ready && !device.supervisesVideo) {
         Text("This camera supports rehearsal analysis. Video records without live supervision.")
+    }
+    if (stage == SessionState.SETUP && (session.profile == Profile.TRAVEL || session.regionToMark != null)) {
+        val label = session.regionToMark
+        if (label != null) {
+            Text("Tap two opposite corners of the $label in the preview.")
+            TextButton(onClick = session::cancelRegion) { Text("Cancel marking") }
+        } else TextButton(onClick = { session.askForRegion(session.spec.keepClear.keys.lastOrNull() ?: "background") }) {
+            Text(if (session.spec.keepClear.isEmpty()) "Mark a background region" else "Adjust protected region")
+        }
     }
     TextButton(onClick = { debug = !debug }) { Text("Camera controls") }
     if (debug && stage != SessionState.CAPTURE) {
