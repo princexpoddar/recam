@@ -149,7 +149,8 @@ class RuleEngine(
         fun emit(code: String, rule: Rule?, level: Int, alertPriority: Priority, params: Map<String, String>) {
             if (level == 0) return
             val severity = if (level == 1 || silent) Priority.INFO else alertPriority
-            val p = if (rule?.onset == true) params + (FindingCodes.ONSET to "true") else params
+            val held = if (rule != null) params + ("heldMs" to "${rule.heldMs}") else params
+            val p = if (rule?.onset == true) held + (FindingCodes.ONSET to "true") else held
             out += Finding(code, severity, p)
         }
 

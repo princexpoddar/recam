@@ -17,7 +17,9 @@ dependencies {
     api(project(":contracts"))
     implementation(project(":engine:framing"))
     implementation(project(":engine:rehearsal"))
+    implementation(project(":engine:review"))
     testImplementation(kotlin("test"))
+    testImplementation(project(":engine:harness")) // synthetic fixtures
 }
 
 tasks.test {

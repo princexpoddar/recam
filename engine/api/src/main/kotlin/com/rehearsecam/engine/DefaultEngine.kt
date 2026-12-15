@@ -21,6 +21,7 @@ import com.rehearsecam.contracts.VerifyResult
 import com.rehearsecam.framing.Framing
 import com.rehearsecam.framing.Templates
 import com.rehearsecam.rehearsal.RehearsalPlanner
+import com.rehearsecam.review.Reviewer
 
 /**
  * The Track B engine. onFrame runs the framing rules (B3), guidance (B4), exposure and lighting (B6); mode policy and the shutter
@@ -59,7 +60,8 @@ class DefaultEngine : Engine {
 
     private fun planner() = checkNotNull(rehearsal) { "configure() must be called first" }
     override fun rankBurst(frames: List<BurstFrame>): List<RankedPhoto> = TODO("B10")
-    override fun review(takeLog: List<FrameObs>): TakeReport = TODO("B7")
+    override fun review(takeLog: List<FrameObs>): TakeReport =
+        Reviewer(checkNotNull(spec) { "configure() must be called first" }, lang).review(takeLog)
     override fun rankTakes(reports: List<TakeReport>): List<Int> = TODO("B12")
     override fun solveReframe(takeLog: List<FrameObs>, aspect: Aspect, srcW: Int, srcH: Int): List<CropKey> = TODO("B12")
     override fun parseCommand(text: String): Command? = TODO("B13")
