@@ -21,11 +21,11 @@ class PhotoDirector(
     device: DeviceProfile,
     lang: Lang = Lang.EN,
     /** Re-run the zoom search this often while setting up. */
-    private val searchEveryMs: Long = 1000,
+    val searchEveryMs: Long = 1000,
     /** Leave the zoom alone this long after changing it, so the next search sees the new view. */
-    private val settleMs: Long = 1500,
+    val settleMs: Long = 1500,
     /** Change only for a clear improvement in normalised Eq. 9 score. */
-    private val minGain: Float = 0.05f,
+    val minGain: Float = 0.05f,
     shutterThresholds: ShutterThresholds = ShutterThresholds(),
 ) {
     private val spec = Profiles.forShot(shot)

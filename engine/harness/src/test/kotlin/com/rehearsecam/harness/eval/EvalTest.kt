@@ -85,4 +85,10 @@ class EvalTest {
         // Max bounds keep everything in, but never frame tighter than percentiles.
         assertTrue(rows.getValue("A2").subjectScale <= full.subjectScale + 1e-6, "A2 ${rows.getValue("A2").subjectScale} vs Full ${full.subjectScale}")
     }
+
+    @Test
+    fun thresholdsFileMatchesTheCode() {
+        val committed = java.io.File("../${Thresholds.FILE}").readText().replace("\r\n", "\n")
+        assertEquals(Thresholds.markdown(), committed, "run: ./gradlew :engine:harness:run --args=thresholds")
+    }
 }

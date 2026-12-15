@@ -52,6 +52,7 @@ class RehearsalPlanner(
     var lastFraming: OptimisedFraming? = null
         private set
     private var failedVerifications = 0
+    val envelopeOptions: EnvelopeOptions get() = options
 
     fun calibrate(frames: List<FrameObs>): BodyCalibration = Calibrator.calibrate(frames).also { calibration = it }
 
@@ -60,7 +61,15 @@ class RehearsalPlanner(
         if (cal != null) calibration = cal
         val c = calibration ?: Segments.defaults()
         val acc = EnvelopeAccumulator(profile.required, geom, c, options).apply { addAll(rehearsal) }
-        val raw = acc.envelope() ?: return noSubjectPlan(rehearsal)
+        return planFromEnvelope(acc.envelope(), rehearsal, inflation)
+    }
+
+    /** Plans from several people's envelopes at once (two-person mode, F22). */
+    internal fun planFromAccumulators(people: List<EnvelopeAccumulator>, rehearsal: List<FrameObs>, inflation: Double = 1.0): FramingPlan =
+        planFromEnvelope(UnionEnvelope.of(people, geom, options), rehearsal, inflation)
+
+    private fun planFromEnvelope(raw: NormRect?, rehearsal: List<FrameObs>, inflation: Double): FramingPlan {
+        if (raw == null) return noSubjectPlan(rehearsal)
         val env = if (inflation == 1.0) raw
         else raw.expand((raw.width * (inflation - 1) / 2).toFloat(), (raw.height * (inflation - 1) / 2).toFloat())
         lastEnvelope = env

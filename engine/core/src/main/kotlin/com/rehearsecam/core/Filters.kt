@@ -13,9 +13,9 @@ import kotlin.math.abs
  * @param dCutoff cutoff (Hz) for the derivative estimate.
  */
 class OneEuroFilter(
-    private val minCutoff: Double = 1.0,
-    private val beta: Double = 2.0,
-    private val dCutoff: Double = 1.0,
+    val minCutoff: Double = 1.0,
+    val beta: Double = 2.0,
+    val dCutoff: Double = 1.0,
 ) {
     private var lastT = Double.NaN
     private var x = 0.0
@@ -54,8 +54,8 @@ class OneEuroFilter(
  */
 class LandmarkSmoother(
     private val size: Int,
-    private val minCutoff: Double = 1.0,
-    private val beta: Double = 2.0,
+    val minCutoff: Double = 1.0,
+    val beta: Double = 2.0,
     private val maxGapSeconds: Double = 0.5,
 ) {
     private val fx = Array(size) { OneEuroFilter(minCutoff, beta) }
@@ -90,9 +90,9 @@ class LandmarkSmoother(
  */
 class VisibilityHysteresis(
     private val size: Int,
-    private val outBelow: Float = 0.4f,
-    private val inAbove: Float = 0.6f,
-    private val outFrames: Int = 3,
+    val outBelow: Float = 0.4f,
+    val inAbove: Float = 0.6f,
+    val outFrames: Int = 3,
 ) {
     init {
         require(outBelow <= inAbove) { "outBelow must not exceed inAbove" }

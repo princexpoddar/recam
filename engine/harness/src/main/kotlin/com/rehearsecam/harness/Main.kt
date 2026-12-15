@@ -28,6 +28,7 @@ private const val USAGE = """RehearseCam replay harness
   ablate [outDir]                   Run the B0/B1/A1/A2/Full ablation on synthetic movement takes;
                                     with outDir, also write each take and its labels there
   templates                         Regenerate the pose template resource of :engine:compose
+  thresholds                        Regenerate engine/THRESHOLDS.md from the code defaults
   reframe <session.jsonl> [vertical|landscape] [--profile P]
                                     Print the auto-reframe crop path as CSV (t, subject x, crop cx, cy, w, h, roll)
 
@@ -49,6 +50,7 @@ fun runCli(args: List<String>, out: PrintStream): Int = when {
     args[0] == "replay" -> replayCommand(args.drop(1), out)
     args[0] == "metrics" -> metricsCommand(args.getOrNull(1), out)
     args[0] == "reframe" -> reframeCommand(args.drop(1), out)
+    args[0] == "thresholds" -> { val f = com.rehearsecam.harness.eval.Thresholds.write(File("..")); out.println("Wrote ${f.path}"); 0 }
     args[0] == "templates" -> { val f = PoseTemplates.write(File("..")); out.println("Wrote ${f.path}"); 0 }
     args[0] == "ablate" -> { ablate(args.getOrNull(1)?.let(::File), out); 0 }
     args[0].endsWith(".jsonl") -> replayCommand(args, out)

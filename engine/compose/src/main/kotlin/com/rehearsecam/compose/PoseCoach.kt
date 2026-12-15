@@ -132,10 +132,10 @@ object Procrustes {
  */
 class PoseCoach(
     val template: PoseTemplate,
-    private val tau: Double = 0.008,
+    val tau: Double = 0.008,
     /** sim at or above this counts as "in the pose" (smart shutter condition). */
     val threshold: Double = 0.8,
-    private val gapMs: Long = 2500,
+    val gapMs: Long = 2500,
 ) {
     data class Out(val similarity: Double?, val ok: Boolean?, val correction: Finding?)
 

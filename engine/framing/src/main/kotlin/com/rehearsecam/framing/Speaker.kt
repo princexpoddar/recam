@@ -18,8 +18,8 @@ import com.rehearsecam.contracts.Utterance
 class Speaker(
     private val lang: Lang,
     private val policy: AlertPolicy,
-    private val guidanceGapMs: Long = 2500,
-    private val repeatMs: Long = 10_000,
+    val guidanceGapMs: Long = 2500,
+    val repeatMs: Long = 10_000,
 ) {
     private var lastGuidanceAt: Long? = null
     private val lastSaid = HashMap<String, Long>()

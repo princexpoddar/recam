@@ -25,12 +25,12 @@ import kotlin.math.roundToInt
  */
 class ExposureController(
     private val device: DeviceProfile,
-    private val target: Float = 0.50f,
-    private val bandLow: Float = 0.45f,
-    private val bandHigh: Float = 0.55f,
+    val target: Float = 0.50f,
+    val bandLow: Float = 0.45f,
+    val bandHigh: Float = 0.55f,
     /** EV per unit of luminance error. */
-    private val kappa: Float = 2.0f,
-    private val periodMs: Long = 300,
+    val kappa: Float = 2.0f,
+    val periodMs: Long = 300,
 ) {
     var steps: Int = 0
         private set
@@ -57,7 +57,7 @@ class ExposureController(
  * Metering region (report §5.6): AE/AF on the face, hands or object per profile, re-sent when the region's centre
  * moves more than [moveFraction] of the frame width.
  */
-class MeteringTracker(private val target: MeterTarget, private val moveFraction: Float = 0.10f) {
+class MeteringTracker(private val target: MeterTarget, val moveFraction: Float = 0.10f) {
     private var lastBox: NormRect? = null
 
     fun update(obs: FrameObs): CameraCommand.MeterOn? {
