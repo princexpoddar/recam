@@ -93,7 +93,9 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
                 closeGap()
                 val reviewed = engine.review(frames)
                 if (!liveSupervision) gaps.add(Issue(0,takeTime(),"UNSUPERVISED_CAMERA",null,Priority.INFO))
-                report = if (gaps.isEmpty()) reviewed else reviewed.copy(issues = (reviewed.issues+gaps).sortedBy { it.startMs },
+                report = if (gaps.isEmpty()) reviewed else reviewed.copy(
+                    scores = if (frames.isEmpty()) emptyMap() else reviewed.scores,
+                    issues = (reviewed.issues+gaps).sortedBy { it.startMs }, outMs = maxOf(reviewed.outMs,takeTime()),
                     presetPassed = null, recommendation = "Review the unsupervised interval before using this take.")
                 REVIEW
             }

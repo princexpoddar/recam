@@ -32,7 +32,7 @@ internal class CameraControls(private val scope: kotlinx.coroutines.CoroutineSco
     fun start(session: SessionController) {
         val device = camera ?: return
         busy = true
-        countdownJob = scope.launch {
+        countdownJob = scope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
             try {
                 for (number in 3 downTo 1) { countdown = number; kotlinx.coroutines.delay(1000) }
                 countdown = 0
@@ -62,7 +62,7 @@ internal fun rememberCameraControls(active: Boolean, session: SessionController)
             controls.camera?.close()
             controls.camera = null
             controls.busy = false
-            if (session.state == SessionState.CAPTURE) session.finish()
+            // CameraX finalization owns the CAPTURE transition, including during Activity recreation.
         }
     }
     return controls
@@ -160,9 +160,17 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
         onDispose { device.close(); controls.camera = null }
     }
     LaunchedEffect(device) {
-        try { device.open(session.profile == Profile.SIGN); session.configure(device.profile); controls.camera = device }
-        catch (e: CancellationException) { throw e }
-        catch (e: Exception) { controls.message = e.message ?: "Camera unavailable" }
+        try {
+            device.open(session.profile == Profile.SIGN) {
+                if (session.state in listOf(SessionState.PREFLIGHT,SessionState.SETUP)) session.configure(device.profile)
+            }
+            session.configure(device.profile)
+            controls.camera = device
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            android.util.Log.w("RehearseCam","Camera open failed",e)
+            controls.message = e.message ?: "Camera unavailable"
+        }
     }
     if (controls.ready && !device.supervisesVideo) {
         Text("This camera supports rehearsal analysis. Video records without live supervision.")

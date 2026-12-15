@@ -21,6 +21,8 @@ import androidx.room.*
 
 @Dao interface ArchiveDao {
     @Upsert fun session(row: Session)
+    @Query("UPDATE Session SET profile=:profile, shotSpecJson=:spec, deviceProfileJson=:device WHERE id=:id")
+    fun updateConfig(id: String, profile: String, spec: String, device: String)
     @Upsert fun take(row: Take)
     @Upsert fun plan(row: RehearsalPlan)
     @Upsert fun metric(row: MetricSample)

@@ -18,6 +18,8 @@ import androidx.lifecycle.LifecycleOwner
 import com.rehearsecam.contracts.CameraCommand
 import com.rehearsecam.contracts.CaptureMode
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import java.util.concurrent.Executors
 
@@ -26,6 +28,7 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
     private val view: PreviewView, private val analyze: (ImageProxy, Float, Boolean) -> Unit,
     private val closeAnalyzer: () -> Unit, private val analysisError: (String) -> Unit) : AutoCloseable {
     private val main = ContextCompat.getMainExecutor(context)
+    private val cameraDispatcher = main.asCoroutineDispatcher()
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var provider: ProcessCameraProvider
     private lateinit var camera: Camera
@@ -47,13 +50,24 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
     internal var selector = CameraSelector.DEFAULT_BACK_CAMERA
         private set
 
-    suspend fun open(frontPreferred: Boolean = false) {
+    suspend fun open(frontPreferred: Boolean = false, capabilitiesChanged: () -> Unit = {}) = withContext(cameraDispatcher) {
         provider = ProcessCameraProvider.getInstance(context).await()
         if (frontPreferred && provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)) selector = CameraSelector.DEFAULT_FRONT_CAMERA
         if (!provider.hasCamera(selector)) selector = CameraSelector.DEFAULT_FRONT_CAMERA
-        extensions = try { androidx.camera.extensions.ExtensionsManager.getInstanceAsync(context, provider).await() }
-            catch (e: java.util.concurrent.ExecutionException) { null }
         bind()
+        // Vendor extension discovery can finish much later than the ordinary camera on cold start.
+        val discovery = androidx.camera.extensions.ExtensionsManager.getInstanceAsync(context, provider)
+        discovery.addListener({
+            if (!closed && ::camera.isInitialized) {
+                try {
+                    extensions = discovery.get()
+                    profile = readProfile(camera.cameraInfo, selector, extensions, profile.analysisWidthPx)
+                    capabilitiesChanged()
+                } catch (e: java.util.concurrent.ExecutionException) {
+                    android.util.Log.i("RehearseCam", "Vendor camera extensions unavailable", e)
+                }
+            }
+        }, main)
     }
 
     fun switchLens() {
@@ -124,7 +138,7 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
         throw requireNotNull(failure)
     }
 
-    suspend fun execute(command: CameraCommand) {
+    suspend fun execute(command: CameraCommand): Unit = withContext(cameraDispatcher) {
         when (command) {
             is CameraCommand.SetZoom -> {
                 val zoom = requireNotNull(camera.cameraInfo.zoomState.value)
@@ -150,7 +164,7 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
                 camera.cameraControl.enableLowLightBoostAsync(command.on).await()
             }
             is CameraCommand.SetFps -> {
-                if (fps == command.fps) return
+                if (fps == command.fps) return@withContext
                 check(recording == null) { "Frame rate changes apply before recording" }
                 require(camera.cameraInfo.supportedFrameRateRanges.any { it.contains(command.fps) }) { "Frame rate unavailable" }
                 val previous = fps
@@ -164,7 +178,7 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
         }
     }
 
-    suspend fun burst(count: Int, onSaved: (Uri, CaptureMode, Float) -> Unit): List<Uri> {
+    suspend fun burst(count: Int, onSaved: (Uri, CaptureMode, Float) -> Unit): List<Uri> = withContext(cameraDispatcher) {
         require(count in 1..8)
         check(recording == null)
         val rebind = !combined || photoMode != CaptureMode.NONE
@@ -188,7 +202,7 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
                 onSaved(uri, photoMode, camera.cameraInfo.zoomState.value?.zoomRatio ?: 1f)
             }
         } finally { if (rebind && !closed) bind() }
-        return saved
+        saved
     }
 
     val supervisesVideo get() = ::video.isInitialized && video in bound && bound.any { it is ImageAnalysis }
@@ -207,10 +221,8 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
                 is VideoRecordEvent.Start -> if (!closed) onStarted()
                 is VideoRecordEvent.Finalize -> {
                     recording = null
-                    if (!closed) {
-                        if (event.hasError()) onFinish(null, "Recording failed (${event.error})")
-                        else onFinish(event.outputResults.outputUri, null)
-                    }
+                    if (event.hasError()) onFinish(null, "Recording failed (${event.error})")
+                    else onFinish(event.outputResults.outputUri, null)
                 }
             }
         }

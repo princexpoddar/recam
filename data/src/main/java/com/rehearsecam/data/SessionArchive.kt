@@ -27,6 +27,8 @@ class SessionArchive(private val context: Context) : AutoCloseable {
                 ContractJson.json.encodeToString(spec), ContractJson.json.encodeToString(device)))
             writer = file(id).bufferedWriter()
             current = id
+        } else {
+            dao.updateConfig(id,spec.profile.name,ContractJson.json.encodeToString(spec),ContractJson.json.encodeToString(device))
         }
     }
     fun beginTake() {

@@ -13,6 +13,16 @@ Build with JDK 17 or later and Android SDK 35. The first build resolves the pinn
 ./gradlew :app:installDebug
 ```
 
+### Verified on an Android 14 emulator
+
+Seven JVM tests and two Android instrumentation tests pass. The device tests use the real camera, MediaStore, MediaMetadataRetriever and Room. They exercise a complete rehearsal and recording, decode a video frame, round-trip the private JSONL log, start another take, capture six photos, and verify media and log deletion. Run them on a disposable emulator with `./gradlew :app:connectedDebugAndroidTest`.
+
+A separate manual take lasted 9.029 seconds at 1280×720. This emulator uses the limited-stream fallback. It analyzes rehearsal frames, records the take, then flags the entire unsupervised interval in review. A physical phone is still needed to measure simultaneous capture and inference, vendor camera extensions, sustained thermal behavior, and acoustic and haptic feedback.
+
+### Remaining scope
+
+A11–A14 cover the optional local language-model director, reframed export, additional scene and audio models, and finale kit. The pushed device build uses the local pose, gesture and face models. Open-ended speech currently reports an unknown command. Voice input needs an installed on-device recognizer.
+
 ### Integration agreements
 
 - R1 accepted. Analysis rotates and crops to the recorded view. Both lenses deliver unmirrored coordinates. Only the front preview overlay mirrors them. Handedness is converted to anatomical left/right.
