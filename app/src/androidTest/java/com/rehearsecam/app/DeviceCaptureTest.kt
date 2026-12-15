@@ -147,8 +147,8 @@ class DeviceCaptureTest {
             arrayOf("Pictures/RehearseCam/"),null)?.use { it.count } ?: 0
         val before = count()
         try {
-            action("Strict · ±2°")
-            action("Relaxed · ±8°")
+            action("Strict ±2°")
+            action("Relaxed ±8°")
             action("Travel")
             action("Prepare shot")
             action("Continue to setup")

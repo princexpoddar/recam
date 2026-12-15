@@ -1,9 +1,13 @@
 package com.rehearsecam.app
 
+import androidx.compose.material.icons.outlined.*
 import android.view.KeyEvent
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Row
+import com.rehearsecam.app.ui.*
 import com.rehearsecam.contracts.*
 import com.rehearsecam.contracts.SessionState.*
 import com.rehearsecam.voice.OnDeviceInput
@@ -55,11 +59,17 @@ internal fun InputPanel(controls: CameraControls, language: Lang, submit: (Strin
         onDispose { activity?.talkKey = null; controls.listening = false; input.close() }
     }
     var show by remember { mutableStateOf(false) }
-    TextButton(onClick = { show = !show }) { Text("Voice and text commands") }
-    if (show) {
-        Text("Hold a volume or headset button to speak. Release to finish.")
+    Disclosure("Voice and text commands", show, { show = !show }, icon = androidx.compose.material.icons.Icons.Outlined.KeyboardVoice) {
+        Caption(if (controls.listening) "Listening. Release the button to finish."
+            else "Hold a volume or headset button to speak. Try \"rehearse\", \"start\" or \"take three photos\".",
+            color = if (controls.listening) Tokens.brand else Tokens.mutedFg)
         var command by remember { mutableStateOf("") }
-        OutlinedTextField(command, { command = it }, label = { Text("Command") }, singleLine = true)
-        TextButton(onClick = { latest(command); command = "" }, enabled = command.isNotBlank()) { Text("Run command") }
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(command, { command = it }, androidx.compose.ui.Modifier.weight(1f),
+                placeholder = { Text("Type a command") }, singleLine = true,
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(Tokens.radiusXl), colors = fieldColors())
+            OutlineButton("Run command", { latest(command); command = "" }, enabled = command.isNotBlank(), compact = true)
+        }
     }
 }
