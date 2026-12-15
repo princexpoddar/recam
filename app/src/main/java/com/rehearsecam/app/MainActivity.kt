@@ -187,7 +187,7 @@ internal fun HomeContent(session: SessionController, directorStatus: String, set
 }
 
 @Composable
-private fun LevelCard(session: SessionController, setLevel: (LevelMode) -> Unit) = GlassCard(spacing = 12.dp) {
+internal fun LevelCard(session: SessionController, setLevel: (LevelMode) -> Unit) = GlassCard(spacing = 12.dp) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         IconTile(androidx.compose.material.icons.Icons.Outlined.Straighten)
         Column(Modifier.weight(1f)) {

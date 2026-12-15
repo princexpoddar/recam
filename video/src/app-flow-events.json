@@ -1,0 +1,17 @@
+[
+{"frame":48,"type":"tap","x":0.73641527,"y":0.35846993,"label":"Sign"},
+{"frame":88,"type":"tap","x":0.26317924,"y":0.35846993,"label":"Dance"},
+{"frame":131,"type":"tap","x":0.5,"y":0.9132969,"label":"Prepare shot"},
+{"frame":306,"type":"tap","x":0.5,"y":0.8779599,"label":"Continue to setup"},
+{"frame":412,"type":"tap","x":0.5,"y":0.8418943,"label":"Rehearse"},
+{"frame":626,"type":"tap","x":0.5,"y":0.8418943,"label":"Plan framing"},
+{"frame":633,"type":"message","text":"Zooming out."},
+{"frame":765,"type":"tap","x":0.5,"y":0.9052823,"label":"Verify new rehearsal"},
+{"frame":772,"type":"message","text":"Step back about half a step."},
+{"frame":931,"type":"tap","x":0.5,"y":0.9052823,"label":"Verify new rehearsal"},
+{"frame":938,"type":"message","text":""},
+{"frame":1046,"type":"tap","x":0.5,"y":0.8418943,"label":"Start take"},
+{"frame":1142,"type":"stage","name":"CAPTURE"},
+{"frame":1476,"type":"tap","x":0.5,"y":0.8418943,"label":"Stop take"},
+{"frame":1483,"type":"message","text":"Take saved"}
+]

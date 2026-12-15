@@ -22,7 +22,13 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true }
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        // Opt-in demo video frames: ./gradlew :app:testDebugUnitTest --tests "*DemoRecording*" -PdemoRecord=<outDir>
+        unitTests.all { test ->
+            providers.gradleProperty("demoRecord").orNull?.let { test.systemProperty("demo.record", it); test.maxHeapSize = "3g" }
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -58,4 +64,6 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test:rules:1.6.1")
+    // Synthetic performers for the opt-in demo recording (DemoRecording).
+    testImplementation(project(":engine:harness"))
 }
