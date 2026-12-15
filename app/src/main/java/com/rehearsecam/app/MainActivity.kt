@@ -76,6 +76,7 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
             if (session.profile == Profile.TALK && stage in listOf(IDLE, SETUP))
                 OutlinedTextField(session.script, { session.script = it }, label = { Text("Teleprompter script") })
             if (session.prompt.isNotBlank()) Text(session.prompt)
+            if (stage == CAPTURE) Text("Recording · ${session.recordedMs/1000} s")
             if (stage == REVIEW) session.report?.let { ReviewPanel(session,it,director) }
             if (stage !in listOf(IDLE, REVIEW)) CameraPanel(controls, session)
             if (stage != IDLE) InputPanel(controls, session.language) { text ->

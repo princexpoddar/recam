@@ -209,7 +209,7 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
     val supportsBoost get() = ::camera.isInitialized && camera.cameraInfo.isLowLightBoostSupported
     val supervisesVideo get() = ::video.isInitialized && video in bound && bound.any { it is ImageAnalysis }
 
-    fun start(onStarted: () -> Unit, onFinish: (Uri?, String?) -> Unit) {
+    fun start(onStarted: () -> Unit, onProgress: (Long,Long) -> Unit, onFinish: (Uri?, String?) -> Unit) {
         check(recording == null)
         if (video !in bound) bind(videoOnly = true)
         val output = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
@@ -221,6 +221,8 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
         recording = pending.start(main) { event ->
             when (event) {
                 is VideoRecordEvent.Start -> if (!closed) onStarted()
+                is VideoRecordEvent.Status -> if (!closed) onProgress(event.recordingStats.recordedDurationNanos/1_000_000,
+                    event.recordingStats.numBytesRecorded)
                 is VideoRecordEvent.Finalize -> {
                     recording = null
                     if (event.hasError()) onFinish(null, "Recording failed (${event.error})")

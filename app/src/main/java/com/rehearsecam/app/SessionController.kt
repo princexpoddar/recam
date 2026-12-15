@@ -1,6 +1,7 @@
 package com.rehearsecam.app
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
@@ -15,6 +16,19 @@ import javax.inject.Inject
 class SessionController @Inject constructor(private val engine: Engine, val archive: ArchiveQueue? = null) : ViewModel() {
     private var id = java.util.UUID.randomUUID().toString()
     private var recordingStart = 0L
+    var recordedMs by mutableLongStateOf(0)
+        private set
+    fun videoProgress(ms: Long, bytes: Long) {
+        if (state == CAPTURE && bytes > 0) recordedMs = ms
+    }
+    fun failedRecording(message: String) {
+        if (state != CAPTURE) return
+        archive?.submit { discardUnfinishedTake() }
+        frames.clear()
+        recordedMs = 0
+        state = ARMED
+        prompt = message
+    }
     private var liveSupervision = true
     private val gaps = mutableListOf<Issue>()
     private var gapStart: Long? = null
@@ -107,6 +121,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
                 if (verified) ARMED else REHEARSAL
             }
             ARMED -> {
+                recordedMs = 0
                 recordingStart = System.nanoTime() / 1_000_000
                 gaps.clear(); gapStart = if (paused) 0L else null
                 archive?.submit { beginTake() }

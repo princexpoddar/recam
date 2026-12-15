@@ -41,12 +41,12 @@ internal class CameraControls(private val scope: kotlinx.coroutines.CoroutineSco
                 for (number in 3 downTo 1) { countdown = number; kotlinx.coroutines.delay(1000) }
                 countdown = 0
                 if (camera !== device || session.state != SessionState.ARMED) { busy = false; return@launch }
-                device.start(onStarted = { session.startTake(device.supervisesVideo); busy = false }, onFinish = { uri, error ->
+                device.start(onStarted = { session.startTake(device.supervisesVideo); busy = false }, onProgress = session::videoProgress, onFinish = { uri, error ->
                 busy = false
 
                 message = error ?: "Take saved"
                 if (session.state == SessionState.CAPTURE) {
-                    if (uri != null && error == null) session.recorded(uri) { com.rehearsecam.perception.recordedSound(device.applicationContext,uri) } else session.finish()
+                    if (uri != null && error == null) session.recorded(uri) { com.rehearsecam.perception.recordedSound(device.applicationContext,uri) } else session.failedRecording(error ?: "No video saved. Start a new take.")
                 }
             })
             } catch (e: CancellationException) { busy = false; throw e }

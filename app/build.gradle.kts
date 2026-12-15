@@ -11,6 +11,7 @@ hilt { enableAggregatingTask = false }
 
 android {
     namespace = "com.rehearsecam.app"
+    androidResources.noCompress += "task"
     compileSdk = 35
     defaultConfig {
         applicationId = "com.rehearsecam.app"

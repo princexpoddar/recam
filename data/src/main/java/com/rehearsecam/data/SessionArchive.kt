@@ -50,6 +50,12 @@ class SessionArchive(private val context: Context) : AutoCloseable {
             box?.let { (it.x0+it.x1)/2 }, box?.let { (it.y0+it.y1)/2 }, box?.let { it.y1-it.y0 },
             obs.audio?.rmsDb, decision.findings.joinToString(",") { it.code }))
     }
+    fun discardUnfinishedTake() {
+        val row = take ?: return
+        db.runInTransaction { dao.discardMetrics(row.id); dao.discardTake(row.id) }
+        take = null
+        firstFrame = null
+    }
     fun endTake(uri: Uri, report: TakeReport, durationMs: Long) {
         val row = take ?: return
         db.runInTransaction {

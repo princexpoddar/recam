@@ -5,6 +5,7 @@ import com.rehearsecam.export.exportTake
 import android.Manifest
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -30,6 +31,18 @@ class DeviceCaptureTest {
         ui.onNode(match).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
     }
 
+    // Opt-in screenshots and a camera clip for the offline demo kit.
+    private fun demoFolder(): File? {
+        if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("demo") != "1") return null
+        return File(ui.activity.getExternalFilesDir(null),"emulator-demo").apply { mkdirs() }
+    }
+    private fun demoShot(name: String) {
+        val folder = demoFolder() ?: return
+        ui.onNodeWithText("RehearseCam").performScrollTo()
+        val image = ui.onRoot().captureToImage().asAndroidBitmap()
+        File(folder,"$name.png").outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
+    }
+
     @Test fun rehearsalRecordingPlaybackLogAndDelete() {
         val context = ui.activity.applicationContext
         val archive = SessionArchive(context)
@@ -37,8 +50,11 @@ class DeviceCaptureTest {
         val logDirectory = File(context.filesDir,"observations")
         val uriBefore = media(context)
         try {
+            demoShot("01-profile")
             action("Prepare shot")
+            demoShot("02-preflight")
             action("Continue to setup")
+            demoShot("03-setup")
             action("Rehearse")
             val controller = ui.runOnUiThread { androidx.lifecycle.ViewModelProvider(ui.activity)[SessionController::class.java] }
             ui.waitUntil(90_000) { ui.runOnUiThread { controller.latest != null } }
@@ -52,13 +68,21 @@ class DeviceCaptureTest {
             action("Plan framing")
             centredPose()
             action("Verify new rehearsal")
+            demoShot("04-armed")
             action("Start take")
             ui.waitUntil(60_000) { ui.onAllNodesWithText("Stop take").fetchSemanticsNodes().isNotEmpty() }
-            Thread.sleep(2000) // Record a decodable interval beyond the first keyframe.
+            ui.waitUntil(90_000) { ui.runOnUiThread { controller.recordedMs >= 2200 } }
+            demoShot("05-capture")
             action("Stop take")
             ui.waitUntil(60_000) { ui.onAllNodesWithText("Another take").fetchSemanticsNodes().isNotEmpty() }
             ui.waitUntil(90_000) { ui.onAllNodes(hasText("Recorded audio ·",substring=true)).fetchSemanticsNodes().isNotEmpty() }
+            demoShot("06-review")
             val uri = (media(context) - uriBefore).single()
+            demoFolder()?.let { folder ->
+                requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+                    File(folder,"take.mp4").outputStream().use(input::copyTo)
+                }
+            }
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(context,uri)
