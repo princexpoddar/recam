@@ -13,6 +13,20 @@ import javax.inject.Inject
 class SessionController @Inject constructor(private val engine: Engine, val archive: ArchiveQueue? = null) : ViewModel() {
     private var id = java.util.UUID.randomUUID().toString()
     private var recordingStart = 0L
+    private val gaps = mutableListOf<Issue>()
+    private var gapStart: Long? = null
+    private var paused = false
+    private fun takeTime() = (System.nanoTime()/1_000_000-recordingStart).coerceAtLeast(0)
+    fun pressure(stop: Boolean) {
+        paused = stop
+        if (state != CAPTURE) return
+        if (stop && gapStart == null) gapStart = takeTime()
+        if (!stop) closeGap()
+    }
+    private fun closeGap() {
+        gapStart?.let { gaps += Issue(it,takeTime(),"UNSUPERVISED_THERMAL",null,Priority.CRITICAL) }
+        gapStart = null
+    }
     var media: android.net.Uri? = null
         private set
     var state by mutableStateOf(IDLE)
@@ -61,10 +75,17 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
             }
             ARMED -> {
                 recordingStart = System.nanoTime() / 1_000_000
+                gaps.clear(); gapStart = if (paused) 0L else null
                 archive?.submit { beginTake() }
                 CAPTURE
             }
-            CAPTURE -> { report = engine.review(frames); REVIEW }
+            CAPTURE -> {
+                closeGap()
+                val reviewed = engine.review(frames)
+                report = if (gaps.isEmpty()) reviewed else reviewed.copy(issues = (reviewed.issues+gaps).sortedBy { it.startMs },
+                    presetPassed = null, recommendation = "Review the unsupervised interval before using this take.")
+                REVIEW
+            }
             REVIEW -> ARMED
         }
         frames.clear()

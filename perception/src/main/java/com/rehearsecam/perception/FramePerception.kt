@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 class FramePerception(private val context: Context) : AutoCloseable {
     @Volatile var state = SessionState.IDLE
     @Volatile var profile = Profile.DANCE
+    @Volatile var thermal = ThermalPolicy.FULL
+    private var lastAnalysis = -1L
     @Volatile var contrast: Float = 0f
         private set
     private val updates = MutableSharedFlow<FrameObs>(extraBufferCapacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -54,12 +56,16 @@ class FramePerception(private val context: Context) : AutoCloseable {
         val stage = state
         if (stage == SessionState.IDLE || stage == SessionState.REVIEW) return
         val time = image.imageInfo.timestamp / 1_000_000
+        val schedule = thermal
+        if (schedule.maxHz == 0 || lastAnalysis >= 0 && (time-lastAnalysis)*schedule.maxHz < 1000) return
+        lastAnalysis = time
+        if (schedule.poseOnly) { hands = emptyList(); face = null }
         val capture = stage == SessionState.CAPTURE
         val rehearsal = stage == SessionState.REHEARSAL
         fun due(last: Long, hz: Int) = last < 0 || (time - last) * hz >= 1000
         val runPose = due(lastPose, if (rehearsal) 30 else 15)
-        val runHand = due(lastHand, if (rehearsal && profile == Profile.SIGN) 15 else 5)
-        val runFace = due(lastFace, if (capture) 5 else if (rehearsal) 15 else 7)
+        val runHand = !schedule.poseOnly && due(lastHand, if (rehearsal && profile == Profile.SIGN) 15 else 5)
+        val runFace = !schedule.poseOnly && due(lastFace, if (capture) 5 else if (rehearsal) 15 else 7)
         if (!runPose && !runHand && !runFace) return
         val raw = image.toBitmap()
         val crop = image.cropRect

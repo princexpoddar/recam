@@ -89,7 +89,10 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
         }
         return
     }
+    var debug by remember { mutableStateOf(false) }
+    val thermal = thermalPolicy(context,debug)
     val perception = remember(owner, view) { com.rehearsecam.perception.FramePerception(context.applicationContext) }
+    SideEffect { perception.thermal = thermal; session.pressure(thermal.maxHz == 0) }
     SideEffect { perception.state = stage; perception.profile = session.profile }
     var observation by remember { mutableStateOf<FrameObs?>(null) }
     val voice = remember(context) { com.rehearsecam.voice.VoiceOutput(context) { controls.camera?.torch(it) } }
@@ -131,7 +134,9 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
                 else -> Unit
             }
             if (decision?.fireShutter == true) dispatch(Command.Photos(6),session,controls,scope)
-            if (!quietTake && !visual) decision?.utterances?.forEach(voice::speak)
+            if (!quietTake && !visual) decision?.utterances?.filter {
+                !perception.thermal.poseOnly || it.priority == Priority.CRITICAL
+            }?.forEach(voice::speak)
             decision?.findings?.firstOrNull { it.params["onset"] == "true" && it.severity != Priority.INFO }?.let {
                 if (!quietTake) voice.cue(it.severity == Priority.CRITICAL, visual, !visual)
             }
@@ -159,8 +164,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController) {
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { controls.message = e.message ?: "Camera unavailable" }
     }
-    var debug by remember { mutableStateOf(false) }
-    if (stage != SessionState.CAPTURE) TextButton(onClick = { debug = !debug }) { Text("Camera controls") }
+    TextButton(onClick = { debug = !debug }) { Text("Camera controls") }
     if (debug && stage != SessionState.CAPTURE) {
         val actions = listOf("1×" to CameraCommand.SetZoom(1f), "2×" to CameraCommand.SetZoom(2f),
             "EV +1" to CameraCommand.SetExposureSteps(1),
