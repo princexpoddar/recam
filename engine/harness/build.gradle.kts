@@ -4,6 +4,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
+    id("org.jetbrains.kotlin.plugin.serialization")
     application
 }
 
@@ -17,6 +18,9 @@ kotlin {
 
 dependencies {
     implementation(project(":engine:api"))
+    implementation(project(":engine:framing"))
+    implementation(project(":engine:rehearsal"))
+    implementation(project(":engine:review"))
     testImplementation(kotlin("test"))
 }
 

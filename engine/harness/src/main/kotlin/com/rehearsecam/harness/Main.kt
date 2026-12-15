@@ -8,6 +8,9 @@ import com.rehearsecam.contracts.Lang
 import com.rehearsecam.contracts.Profile
 import com.rehearsecam.contracts.SessionState
 import com.rehearsecam.engine.DefaultEngine
+import com.rehearsecam.harness.eval.Ablation
+import com.rehearsecam.harness.eval.Metrics
+import com.rehearsecam.harness.eval.SessionLabels
 import com.rehearsecam.harness.synthetic.Scenarios
 import com.rehearsecam.harness.synthetic.SyntheticGenerator
 import java.io.File
@@ -16,9 +19,13 @@ import kotlin.system.exitProcess
 
 private const val USAGE = """RehearseCam replay harness
 
-  generate [outDir]                 Write every synthetic scenario to <outDir>/<name>.jsonl (default: fixtures)
+  generate [outDir]                 Write every synthetic scenario to <outDir>/<name>.jsonl (default: fixtures),
+                                    with ground-truth labels in <name>.labels.json
   replay <session.jsonl> [options]  Run a session through the engine and print one decision per frame
   <session.jsonl> [options]         Same as replay
+  metrics <dir>                     Print the Table 11 metrics for the labelled sessions in <dir>
+  ablate [outDir]                   Run the B0/B1/A1/A2/Full ablation on synthetic movement takes;
+                                    with outDir, also write each take and its labels there
 
 Options:
   --profile DANCE|SIGN|TALK|TRAVEL|COOKING|PRODUCT   (default: the scenario's profile, else DANCE)
@@ -36,6 +43,8 @@ fun runCli(args: List<String>, out: PrintStream): Int = when {
     args.isEmpty() -> { out.print(USAGE); 2 }
     args[0] == "generate" -> { generate(File(args.getOrElse(1) { "fixtures" }), out); 0 }
     args[0] == "replay" -> replayCommand(args.drop(1), out)
+    args[0] == "metrics" -> metricsCommand(args.getOrNull(1), out)
+    args[0] == "ablate" -> { ablate(args.getOrNull(1)?.let(::File), out); 0 }
     args[0].endsWith(".jsonl") -> replayCommand(args, out)
     else -> { out.print(USAGE); 2 }
 }
@@ -46,7 +55,32 @@ fun generate(outDir: File, out: PrintStream) {
         val take = gen.generate(s)
         val file = File(outDir, "${s.name}.jsonl")
         SessionIo.write(file, take.frames)
-        out.println("%-16s %4d frames  %-7s %s".format(s.name, take.frames.size, s.profile, file.path))
+        SessionLabels.write(SessionLabels.fileFor(file), SessionLabels.fromTruth(take, s.profile, condition = "B0"))
+        out.println("%-18s %4d frames  %-7s %s".format(s.name, take.frames.size, s.profile, file.path))
+    }
+}
+
+private fun metricsCommand(dir: String?, out: PrintStream): Int {
+    val d = File(dir ?: run { out.print(USAGE); return 2 })
+    if (!d.isDirectory) { out.println("Not a folder: ${d.absolutePath}"); return 1 }
+    val sessions = Metrics.load(d)
+    if (sessions.isEmpty()) { out.println("No labelled sessions (<name>.jsonl + <name>.labels.json) in ${d.absolutePath}"); return 1 }
+    Metrics.print(Metrics.compute(sessions), out)
+    return 0
+}
+
+fun ablate(outDir: File?, out: PrintStream) {
+    val ab = Ablation()
+    Ablation.print(ab.run(), out)
+    if (outDir != null) {
+        for (cond in ab.conditions) for (name in listOf("dance_armsweep", "jump", "side_step", "hand_out")) {
+            val sc = Scenarios.byName(name)!!
+            val take = ab.takeFor(cond, sc)
+            val file = File(outDir, "${take.name}.jsonl")
+            SessionIo.write(file, take.frames)
+            SessionLabels.write(SessionLabels.fileFor(file), SessionLabels.fromTruth(take, sc.profile, cond))
+        }
+        out.println("Wrote ${ab.conditions.size * 4} labelled takes to ${outDir.path}")
     }
 }
 

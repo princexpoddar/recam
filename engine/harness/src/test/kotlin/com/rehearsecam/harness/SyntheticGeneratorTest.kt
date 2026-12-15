@@ -164,7 +164,8 @@ class SyntheticGeneratorTest {
         try {
             val buf = ByteArrayOutputStream()
             assertEquals(0, runCli(listOf("generate", dir.path), PrintStream(buf)))
-            assertEquals(Scenarios.all.map { "${it.name}.jsonl" }.sorted(), dir.list()!!.sorted())
+            assertEquals(Scenarios.all.map { "${it.name}.jsonl" }.sorted(), dir.list()!!.filter { it.endsWith(".jsonl") }.sorted())
+            assertEquals(Scenarios.all.size, dir.list()!!.count { it.endsWith(".labels.json") })
 
             val out = ByteArrayOutputStream()
             val file = File(dir, "dance_armsweep.jsonl")
