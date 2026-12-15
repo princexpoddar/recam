@@ -21,6 +21,38 @@ object FindingCodes {
     const val WIND = "WIND"
     const val KEEP_CLEAR_BLOCKED = "KEEP_CLEAR_BLOCKED"
 
+    // Guidance produced by planners and advisors (B5, B6, B11, ...), not by the Table 7 detectors.
+    /** params: metres, side (left/right, user frame). */
+    const val SHIFT_X = "SHIFT_X"
+    /** params: metres, direction (back/closer). */
+    const val DISTANCE = "DISTANCE"
+    const val RAISE_PHONE = "RAISE_PHONE"
+    /** params: direction (in/out). */
+    const val ZOOMING = "ZOOMING"
+    const val CALIBRATE = "CALIBRATE"
+    const val REHEARSE = "REHEARSE"
+    const val VERIFY = "VERIFY"
+    const val BACKLIT = "BACKLIT"
+    const val SIDE_SHADOW = "SIDE_SHADOW"
+    /** params: tint (orange/green/blue). */
+    const val COLOUR_CAST = "COLOUR_CAST"
+    const val LOW_LIGHT = "LOW_LIGHT"
+    /** params: joint (shoulders/chin/weight/arms/...). */
+    const val POSE = "POSE"
+    const val READY = "READY"
+    /** params: n. */
+    const val COUNTDOWN = "COUNTDOWN"
+    const val MIC_CLOSER = "MIC_CLOSER"
+    const val WIPE_LENS = "WIPE_LENS"
+    const val TAKE_DONE = "TAKE_DONE"
+
+    /** Every code the guidance templates must render. */
+    val ALL: List<String> = listOf(
+        LIMB_OUT, SUBJECT_LOST, PHONE_MOVED, TILT, LIGHT_DRIFT, AUDIO_SILENCE, AUDIO_CLIPPING, WIND, KEEP_CLEAR_BLOCKED,
+        SHIFT_X, DISTANCE, RAISE_PHONE, ZOOMING, CALIBRATE, REHEARSE, VERIFY, BACKLIT, SIDE_SHADOW, COLOUR_CAST,
+        LOW_LIGHT, POSE, READY, COUNTDOWN, MIC_CLOSER, WIPE_LENS, TAKE_DONE,
+    )
+
     /** Param set on the first frame a finding reaches a severity level, so speech and logs can be edge-triggered. */
     const val ONSET = "onset"
 }

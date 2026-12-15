@@ -19,9 +19,10 @@ import com.rehearsecam.contracts.TakeReport
 import com.rehearsecam.contracts.Utterance
 import com.rehearsecam.contracts.VerifyResult
 import com.rehearsecam.framing.Framing
+import com.rehearsecam.framing.Templates
 
 /**
- * The Track B engine. onFrame runs the framing rules (B3); utterances, camera commands and the shutter
+ * The Track B engine. onFrame runs the framing rules (B3) and guidance (B4); camera commands and the shutter
  * come with later tasks. Each unimplemented method names the TASKS.md task that fills it in.
  */
 class DefaultEngine : Engine {
@@ -34,14 +35,14 @@ class DefaultEngine : Engine {
         this.spec = spec
         this.device = device
         this.lang = lang
-        this.framing = Framing(spec)
+        this.framing = Framing(spec, lang)
     }
 
     override fun onFrame(obs: FrameObs, state: SessionState): FrameDecision {
         val f = checkNotNull(framing) { "configure() must be called before onFrame()" }.update(obs, state)
         return FrameDecision(
             findings = f.findings,
-            utterances = emptyList(), // B4
+            utterances = f.utterances,
             camera = emptyList(),     // B6, B9
             fireShutter = false,      // B10
             envelope = f.model.envelope,
@@ -57,5 +58,6 @@ class DefaultEngine : Engine {
     override fun rankTakes(reports: List<TakeReport>): List<Int> = TODO("B12")
     override fun solveReframe(takeLog: List<FrameObs>, aspect: Aspect, srcW: Int, srcH: Int): List<CropKey> = TODO("B12")
     override fun parseCommand(text: String): Command? = TODO("B13")
-    override fun render(finding: Finding): Utterance = TODO("B4")
+    override fun render(finding: Finding): Utterance =
+        Utterance(Templates.render(finding, lang), finding.severity, finding.code)
 }
