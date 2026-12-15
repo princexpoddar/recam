@@ -47,6 +47,16 @@ class DefaultEngineTest {
     }
 
     @Test
+    fun aTravelPhotoSession() {
+        val e = DefaultEngine().apply { configure(Defaults.shotSpec(Profile.TRAVEL), Defaults.device, Lang.EN) }
+        // The full body touches the bottom margin at 1x: smart zoom widens to 0.8x during setup.
+        val setup = frames("clean").map { e.onFrame(it, SessionState.SETUP) }
+        assertTrue(setup.flatMap { it.camera }.contains(CameraCommand.SetZoom(0.8f)))
+        val top = e.rankBurst(com.rehearsecam.harness.synthetic.Bursts.portrait(gen))
+        assertEquals(listOf(2, 5, 3), top.map { it.index })
+    }
+
+    @Test
     fun renderUsesTheConfiguredLanguage() {
         val f = Finding("READY", Priority.GUIDANCE)
         assertEquals("Perfect. Hold your position.", engine().render(f).text)

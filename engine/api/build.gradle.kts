@@ -18,6 +18,9 @@ dependencies {
     implementation(project(":engine:framing"))
     implementation(project(":engine:rehearsal"))
     implementation(project(":engine:review"))
+    implementation(project(":engine:compose"))
+    implementation(project(":engine:reframe"))
+    implementation(project(":engine:grammar"))
     testImplementation(kotlin("test"))
     testImplementation(project(":engine:harness")) // synthetic fixtures
 }

@@ -18,14 +18,16 @@ import com.rehearsecam.contracts.ShotSpec
 import com.rehearsecam.contracts.TakeReport
 import com.rehearsecam.contracts.Utterance
 import com.rehearsecam.contracts.VerifyResult
+import com.rehearsecam.compose.PhotoDirector
 import com.rehearsecam.framing.Framing
+import com.rehearsecam.framing.ShotKind
 import com.rehearsecam.framing.Templates
 import com.rehearsecam.rehearsal.RehearsalPlanner
 import com.rehearsecam.review.Reviewer
 
 /**
- * The Track B engine. onFrame runs the framing rules (B3), guidance (B4), exposure and lighting (B6); mode policy and the shutter
- * come with later tasks. Each unimplemented method names the TASKS.md task that fills it in.
+ * The Track B engine. onFrame runs the framing rules (B3), guidance (B4), exposure and lighting (B6), modes (B9) and,
+ * for photo shots, smart zoom and the smart shutter (B10). Each unimplemented method names the TASKS.md task that fills it in.
  */
 class DefaultEngine : Engine {
     private var spec: ShotSpec? = null
@@ -33,6 +35,7 @@ class DefaultEngine : Engine {
     private var lang: Lang = Lang.EN
     private var framing: Framing? = null
     private var rehearsal: RehearsalPlanner? = null
+    private var photo: PhotoDirector? = null
 
     override fun configure(spec: ShotSpec, device: DeviceProfile, lang: Lang) {
         this.spec = spec
@@ -40,15 +43,19 @@ class DefaultEngine : Engine {
         this.lang = lang
         this.framing = Framing(spec, lang, device)
         this.rehearsal = RehearsalPlanner(spec, device, lang)
+        this.photo = if (ShotKind.isPhoto(spec.profile)) PhotoDirector(spec, device, lang) else null
     }
 
     override fun onFrame(obs: FrameObs, state: SessionState): FrameDecision {
-        val f = checkNotNull(framing) { "configure() must be called before onFrame()" }.update(obs, state)
+        var photoOut: PhotoDirector.Out? = null
+        val f = checkNotNull(framing) { "configure() must be called before onFrame()" }.update(obs, state) { model ->
+            photo?.onFrame(model, state)?.also { photoOut = it }?.findings.orEmpty()
+        }
         return FrameDecision(
             findings = f.findings,
             utterances = f.utterances,
-            camera = f.camera,
-            fireShutter = false,      // B10
+            camera = f.camera + photoOut?.camera.orEmpty(),
+            fireShutter = photoOut?.fire == true,
             envelope = f.model.envelope,
             safeRegion = f.model.safeRegion,
         )
@@ -59,7 +66,10 @@ class DefaultEngine : Engine {
     override fun verify(frames: List<FrameObs>): VerifyResult = planner().verify(frames)
 
     private fun planner() = checkNotNull(rehearsal) { "configure() must be called first" }
-    override fun rankBurst(frames: List<BurstFrame>): List<RankedPhoto> = TODO("B10")
+    override fun rankBurst(frames: List<BurstFrame>): List<RankedPhoto> {
+        val s = checkNotNull(spec) { "configure() must be called first" }
+        return (photo ?: PhotoDirector(s, checkNotNull(device), lang)).rankBurst(frames)
+    }
     override fun review(takeLog: List<FrameObs>): TakeReport =
         Reviewer(checkNotNull(spec) { "configure() must be called first" }, lang).review(takeLog)
     override fun rankTakes(reports: List<TakeReport>): List<Int> = TODO("B12")
