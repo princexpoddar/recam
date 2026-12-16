@@ -10,6 +10,24 @@ import java.text.Normalizer
  * a command word ("don't stop the music") is never taken as a command.
  */
 object Grammar {
+    /** Phrases for the hands-free acoustic decoder. Push-to-talk uses open dictation. */
+    fun speechPhrases(language: String): List<String> {
+        val hindi = language == "hi"
+        fun matchesLanguage(word: String) = word.any { it in '\u0900'..'\u097f' } == hindi
+        return buildSet {
+            addAll(if (hindi) hindiPhrases.values.flatten().filter(::matchesLanguage) else englishPhrases.values.flatten())
+            if (hindi) {
+                add("फोटो लो")
+                for (number in NUMBERS.keys.filter(::matchesLanguage)) add("$number फोटो लो")
+            } else {
+                addAll(listOf("take a photo", "take a picture", "take photos", "click", "snap"))
+                for (number in listOf("one","two","three","four","five","six","seven","eight","nine","ten")) {
+                    for (noun in listOf("photos", "pictures")) add("take $number $noun")
+                }
+            }
+            add("[unk]") // Let the decoder reject speech outside the camera vocabulary.
+        }.toList()
+    }
     /** Longest utterance (after dropping fillers) that can still be a grammar command. */
     private const val MAX_TOKENS = 4
 
@@ -77,35 +95,29 @@ object Grammar {
         "saat" to 7, "aath" to 8, "nau" to 9, "das" to 10,
     ).associate { (k, v) -> norm(k) to v }
 
+    private val englishPhrases = mapOf(
+        Command.Start to normSet("start", "start recording", "record", "action", "go", "begin", "roll", "start now", "recording start"),
+        Command.Stop to normSet("stop", "stop recording", "cut", "end", "finish", "end recording", "thats it"),
+        Command.Again to normSet("again", "one more", "one more time", "once more", "retake", "redo", "take again", "do it again", "another take"),
+        Command.Rehearse to normSet("rehearse", "rehearsal", "practice", "practise", "dry run", "start rehearsal", "rehearse first"),
+        Command.Check to normSet("check", "check frame", "check framing", "check me", "how do i look", "am i in frame", "am i in the frame"),
+        Command.Closer to normSet("closer", "zoom in", "come closer", "tighter", "get closer", "move closer"),
+        Command.Wider to normSet("wider", "zoom out", "go wide", "wide", "wider shot", "show more", "pull back"),
+    )
+
+    private val hindiPhrases = mapOf(
+        Command.Start to normSet("शुरू", "शुरू करो", "चालू", "रिकॉर्ड", "रिकॉर्डिंग शुरू", "रिकॉर्ड करो", "shuru", "chalu", "chaalu", "record karo", "recording shuru"),
+        Command.Stop to normSet("रुको", "रोको", "रुकिए", "बंद", "बंद करो", "बस", "हो गया", "ruko", "roko", "rukiye", "band", "bas", "ho gaya", "khatam"),
+        Command.Again to normSet("फिर से", "दोबारा", "एक बार और", "फिर", "phir se", "fir se", "dobara", "dubara", "ek baar aur", "ek bar aur"),
+        Command.Rehearse to normSet("रिहर्सल", "अभ्यास", "प्रैक्टिस", "rehearsal karo", "riharsal", "abhyas", "practice karo"),
+        Command.Check to normSet("चेक", "जांच", "देखो", "फ्रेम चेक", "check karo", "jaanch", "jaanch karo", "dekho", "frame check"),
+        Command.Closer to normSet("पास", "पास से", "नजदीक", "जूम इन", "paas", "paas se", "pass se", "nazdeek", "najdik", "zoom in karo"),
+        Command.Wider to normSet("दूर से", "जूम आउट", "चौड़ा", "door se", "dur se", "zoom out karo", "wide karo"),
+    )
+
     private val PHRASES: Map<String, Command> = buildMap {
-        fun put(c: Command, vararg p: String) = p.forEach { put(norm(it), c) }
-        put(Command.Start,
-            "start", "start recording", "record", "action", "go", "begin", "roll", "start now", "recording start",
-            "शुरू", "शुरू करो", "चालू", "रिकॉर्ड", "रिकॉर्डिंग शुरू", "रिकॉर्ड करो", "shuru", "chalu", "chaalu", "record karo", "recording shuru",
-        )
-        put(Command.Stop,
-            "stop", "stop recording", "cut", "end", "finish", "end recording", "thats it",
-            "रुको", "रोको", "रुकिए", "बंद", "बंद करो", "बस", "हो गया", "ruko", "roko", "rukiye", "band", "bas", "ho gaya", "khatam",
-        )
-        put(Command.Again,
-            "again", "one more", "one more time", "once more", "retake", "redo", "take again", "do it again", "another take",
-            "फिर से", "दोबारा", "एक बार और", "फिर", "phir se", "fir se", "dobara", "dubara", "ek baar aur", "ek bar aur",
-        )
-        put(Command.Rehearse,
-            "rehearse", "rehearsal", "practice", "practise", "dry run", "start rehearsal", "rehearse first",
-            "रिहर्सल", "अभ्यास", "प्रैक्टिस", "rehearsal karo", "riharsal", "abhyas", "practice karo",
-        )
-        put(Command.Check,
-            "check", "check frame", "check framing", "check me", "how do i look", "am i in frame", "am i in the frame",
-            "चेक", "जांच", "देखो", "फ्रेम चेक", "check karo", "jaanch", "jaanch karo", "dekho", "frame check",
-        )
-        put(Command.Closer,
-            "closer", "zoom in", "come closer", "tighter", "get closer", "move closer",
-            "पास", "पास से", "नजदीक", "जूम इन", "paas", "paas se", "pass se", "nazdeek", "najdik", "zoom in karo",
-        )
-        put(Command.Wider,
-            "wider", "zoom out", "go wide", "wide", "wider shot", "show more", "pull back",
-            "दूर से", "जूम आउट", "चौड़ा", "door se", "dur se", "zoom out karo", "wide karo",
-        )
+        for (language in listOf(englishPhrases, hindiPhrases)) {
+            for ((command, aliases) in language) for (alias in aliases) put(alias, command)
+        }
     }
 }

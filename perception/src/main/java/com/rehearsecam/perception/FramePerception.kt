@@ -22,6 +22,7 @@ class FramePerception(private val context: Context) : AutoCloseable {
     @Volatile var state = SessionState.IDLE
     @Volatile var profile = Profile.DANCE
     @Volatile var thermal = ThermalPolicy.FULL
+    @Volatile var preparingVoice = false
     private var lastAnalysis = -1L
     @Volatile var lowHandContrast = false
         private set
@@ -76,6 +77,16 @@ class FramePerception(private val context: Context) : AutoCloseable {
         val schedule = thermal
         if (schedule.maxHz == 0 || lastAnalysis >= 0 && (time-lastAnalysis)*schedule.maxHz < 1000) return
         lastAnalysis = time
+        // Preflight uses exposure, sharpness and motion. Let speech finish its cold start
+        // before loading the pose, hand, face and segmentation networks alongside it.
+        if (stage == SessionState.PREFLIGHT && preparingVoice) {
+            val q = quality(image, null, null)
+            contrast = q.contrast
+            val frame = FrameObs(image.imageInfo.timestamp, zoom, front, null, null, emptyList(), null,
+                q.luma, q.chroma, q.sharpness, imu.read(), audio?.latest)
+            if (!updates.tryEmit(frame)) runBlocking { updates.emit(frame) }
+            return
+        }
         if (schedule.poseOnly) { hands = emptyList(); face = null }
         val capture = stage == SessionState.CAPTURE
         val rehearsal = stage == SessionState.REHEARSAL

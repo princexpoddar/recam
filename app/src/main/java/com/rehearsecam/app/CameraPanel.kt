@@ -40,6 +40,8 @@ internal class CameraControls(private val scope: kotlinx.coroutines.CoroutineSco
     var message by mutableStateOf("")
     var listening by mutableStateOf(false)
     var handsFree by mutableStateOf(false)
+    var preparingVoice by mutableStateOf(false)
+    @Volatile var voiceMeter: com.rehearsecam.perception.SoundMeter? = null
     var countdown by mutableStateOf(0)
     private var countdownJob: kotlinx.coroutines.Job? = null
     fun cancelCountdown() { countdownJob?.cancel(); countdown = 0 }
@@ -116,17 +118,25 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
     val thermal = thermalPolicy(context,debug)
     val perception = remember(owner, view) { com.rehearsecam.perception.FramePerception(context.applicationContext) }
     val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState().value
-    val meterActive = resumed == androidx.lifecycle.Lifecycle.State.RESUMED && !controls.listening && !controls.handsFree &&
+    val meterActive = resumed == androidx.lifecycle.Lifecycle.State.RESUMED &&
         thermal == com.rehearsecam.perception.ThermalPolicy.FULL && stage in listOf(SessionState.PREFLIGHT,SessionState.SETUP,SessionState.REHEARSAL) &&
         ContextCompat.checkSelfPermission(context,Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-    DisposableEffect(meterActive,perception) {
+    val useVoiceAudio = controls.handsFree || controls.listening
+    DisposableEffect(meterActive, useVoiceAudio, perception) {
         val meter = if (meterActive) com.rehearsecam.perception.SoundMeter(context.applicationContext) else null
         perception.audio = meter
-        meter?.start()
-        onDispose { perception.audio = null; meter?.close() }
+        if (useVoiceAudio) {
+            meter?.startFromVoice()
+            controls.voiceMeter = meter
+        } else meter?.start()
+        onDispose { controls.voiceMeter = null; perception.audio = null; meter?.close() }
     }
     SideEffect { perception.thermal = thermal; session.pressure(thermal.maxHz == 0) }
-    SideEffect { perception.state = stage; perception.profile = session.profile }
+    SideEffect {
+        perception.state = stage
+        perception.profile = session.profile
+        perception.preparingVoice = controls.preparingVoice
+    }
     var observation by remember { mutableStateOf<FrameObs?>(null) }
     val voice = remember(context) { com.rehearsecam.voice.VoiceOutput(context) { controls.camera?.torch(it) } }
     LaunchedEffect(voice,session.language) { voice.language(session.language) }

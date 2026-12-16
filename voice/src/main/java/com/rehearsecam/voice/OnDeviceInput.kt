@@ -1,120 +1,193 @@
 package com.rehearsecam.voice
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
-import android.content.Intent
-import android.os.Build
-import android.os.Bundle
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
-import android.speech.*
+import com.rehearsecam.grammar.Grammar
+import org.json.JSONArray
+import org.json.JSONObject
+import org.vosk.Model
+import org.vosk.Recognizer
 import java.util.Locale
+import java.util.concurrent.Executors
 
-/**
- * Offline speech input in two modes. Push-to-talk ([start]/[release]) delivers what was said with `held = true`.
- * Hands-free ([handsFree]) keeps a recognition session open, restarting it after every result, silence or timeout,
- * and delivers with `held = false` so the caller can accept only short grammar commands from it.
- */
-class OnDeviceInput(private val context: Context, private val text: (String, Boolean) -> Unit,
-    private val status: (String) -> Unit) : RecognitionListener, AutoCloseable {
-    private val handler = Handler(Looper.getMainLooper())
-    private var recognizer: SpeechRecognizer? = null
-    private var listening = false
-    private var held = false
-    private var always: Locale? = null
-    private val resume = Runnable { always?.let { if (!listening) listen(it) } }
+enum class VoiceState { IDLE, PREPARING, LISTENING, FAILED }
 
-    /** Push-to-talk: interrupts any hands-free session and listens until [release]. */
-    fun start(language: Locale) {
-        handler.removeCallbacks(resume)
-        if (listening && held) return
-        if (listening) { recognizer?.cancel(); listening = false }
-        held = true
-        if (!listen(language)) held = false
+internal interface SpeechAudio : AutoCloseable {
+    fun read(samples: ShortArray): Int
+}
+
+private const val SAMPLE_RATE = 16_000
+
+@SuppressLint("MissingPermission") // The caller verifies RECORD_AUDIO before opening the microphone.
+private fun microphone(): SpeechAudio {
+    val channel = AudioFormat.CHANNEL_IN_MONO
+    val format = AudioFormat.ENCODING_PCM_16BIT
+    val bytes = AudioRecord.getMinBufferSize(SAMPLE_RATE, channel, format)
+    check(bytes > 0) { "Microphone does not support 16 kHz audio" }
+    val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE, channel, format,
+        maxOf(bytes, SAMPLE_RATE / 2))
+    try {
+        recorder.startRecording()
+        check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone is busy" }
+    } catch (failure: Exception) {
+        recorder.release()
+        throw failure
     }
-    fun release() { if (listening && held) recognizer?.stopListening() }
+    return object : SpeechAudio {
+        override fun read(samples: ShortArray) = recorder.read(samples, 0, samples.size)
+        override fun close() = recorder.release()
+    }
+}
 
-    /** Keep listening for commands in [language]; null turns hands-free listening off. */
+/** Offline English and Hindi dictation. Only the caller's command grammar can act on hands-free text. */
+class OnDeviceInput internal constructor(
+    context: Context,
+    private val text: (String, Boolean) -> Unit,
+    private val status: (String) -> Unit,
+    private val state: (VoiceState) -> Unit,
+    private val samplesRead: (ShortArray, Int) -> Unit,
+    private val openAudio: () -> SpeechAudio
+) : AutoCloseable {
+    constructor(context: Context, text: (String, Boolean) -> Unit, status: (String) -> Unit,
+        state: (VoiceState) -> Unit, samplesRead: (ShortArray, Int) -> Unit = { _, _ -> }) :
+        this(context, text, status, state, samplesRead, ::microphone)
+
+    private val app = context.applicationContext
+    private val main = Handler(Looper.getMainLooper())
+    private var always: Locale? = null
+    private var current: Request? = null
+    private var closed = false
+    // Used only on the worker.
+    private var model: Model? = null
+    private var modelLanguage: String? = null
+
+    private class Request(val locale: Locale, val held: Boolean) {
+        @Volatile var cancelled = false
+        @Volatile var released = false
+    }
+
+    fun start(language: Locale) {
+        if (current?.held == true && current?.released == false) return
+        listen(language, true)
+    }
+
+    fun release() { current?.takeIf { it.held }?.released = true }
+
     fun handsFree(language: Locale?) {
         always = language
-        handler.removeCallbacks(resume)
-        if (language == null) { if (listening && !held) { recognizer?.cancel(); listening = false } }
-        else if (!listening) listen(language)
+        if (current?.held == true) return
+        if (language == null) cancel()
+        else if (current?.locale != language) listen(language, false)
     }
 
-    private fun listen(language: Locale): Boolean {
-        if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
-            always = null
-            status("Offline recognizer unavailable. Type a command or use a gesture."); return false
-        }
-        return try {
-            val speech = recognizer ?: SpeechRecognizer.createOnDeviceSpeechRecognizer(context).also {
-                it.setRecognitionListener(this); recognizer = it
-            }
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.toLanguageTag())
-                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            listening = true
-            speech.startListening(intent)
-            true
-        } catch (e: RuntimeException) {
-            listening = false
-            status(e.message ?: "Microphone unavailable")
-            resumeAfter(RETRY_MS)
-            false
-        }
-    }
-    private fun resumeAfter(ms: Long) {
-        if (always == null) return
-        handler.removeCallbacks(resume)
-        handler.postDelayed(resume, ms)
-    }
-    override fun onResults(results: Bundle?) {
-        listening = false
-        val spoken = held
-        held = false
-        results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { text(it, spoken) }
-        resumeAfter(RESTART_MS)
-    }
-    override fun onError(error: Int) {
-        listening = false
-        val spoken = held
-        held = false
-        when (error) {
-            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS, ERROR_LANGUAGE_NOT_SUPPORTED, ERROR_LANGUAGE_UNAVAILABLE -> {
-                always = null
-                status("Hands-free voice is unavailable (code $error). Hold a volume button to speak.")
-            }
-            // Silence and no match are the normal end of a hands-free window: start the next one quietly.
-            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-                if (spoken) status("Didn't catch that") else resumeAfter(RESTART_MS)
-            SpeechRecognizer.ERROR_CLIENT -> resumeAfter(RESTART_MS)
-            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> resumeAfter(RETRY_MS)
-            else -> {
-                if (spoken || always == null) status("Offline speech input failed (code $error)")
-                resumeAfter(RETRY_MS)
-            }
-        }
-        if (spoken) resumeAfter(RESTART_MS)
-    }
-    override fun onReadyForSpeech(params: Bundle?) { if (held) status("Listening") }
-    override fun onBeginningOfSpeech() = Unit
-    override fun onRmsChanged(rmsdB: Float) = Unit
-    override fun onBufferReceived(buffer: ByteArray?) = Unit
-    override fun onEndOfSpeech() = Unit
-    override fun onPartialResults(partialResults: Bundle?) = Unit
-    override fun onEvent(eventType: Int, params: Bundle?) = Unit
-    override fun close() {
-        handler.removeCallbacksAndMessages(null)
+    /** Release both input modes on background, countdown or capture. Drop any pending commands. */
+    fun pause() {
         always = null
-        recognizer?.destroy(); recognizer = null; listening = false; held = false
+        cancel()
+    }
+
+    private fun cancel() {
+        current?.cancelled = true
+        current = null
+        state(VoiceState.IDLE)
+    }
+
+    private fun listen(language: Locale, held: Boolean) {
+        if (closed) return
+        current?.cancelled = true
+        val request = Request(language, held)
+        current = request
+        state(VoiceState.PREPARING)
+        worker.execute {
+            try {
+                if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                    throw SecurityException("Allow microphone access in Android settings to use voice commands.")
+                if (!request.cancelled && !request.released) {
+                    if (modelLanguage != language.language || model == null) {
+                        model?.close()
+                        model = null
+                        model = loadSpeechModel(app, language)
+                        modelLanguage = language.language
+                    }
+                    if (!request.cancelled && !request.released) decode(request, requireNotNull(model))
+                }
+                main.post {
+                    if (current === request) {
+                        current = null
+                        state(VoiceState.IDLE)
+                        always?.let { listen(it, false) }
+                    }
+                }
+            } catch (failure: Exception) {
+                failed(request, failure)
+            } catch (failure: LinkageError) {
+                failed(request, failure)
+            }
+        }
+    }
+
+    private fun decode(request: Request, model: Model) {
+        val rate = SAMPLE_RATE.toFloat()
+        val recognizer = if (request.held) Recognizer(model, rate) else
+            Recognizer(model, rate, JSONArray(Grammar.speechPhrases(request.locale.language)).toString())
+        recognizer.use { decoder ->
+            // End an unknown utterance after a short pause so it cannot swallow the next command.
+            if (!request.held) decoder.setEndpointerDelays(1.0f, 0.4f, 8f)
+            if (request.cancelled || request.released) return
+            openAudio().use { audio ->
+                main.post { if (current === request) state(VoiceState.LISTENING) }
+                val buffer = ShortArray(SAMPLE_RATE / 10)
+                val phrases = mutableListOf<String>()
+                fun deliver(json: String) {
+                    val words = JSONObject(json).optString("text").trim()
+                    if (words.isEmpty() || (!request.held && "[unk]" in words)) return
+                    if (request.held) phrases.add(words)
+                    else main.post { if (current === request) text(words, false) }
+                }
+                while (!request.cancelled && !request.released) {
+                    val count = audio.read(buffer)
+                    check(count >= 0) { "Microphone read failed ($count)" }
+                    if (count > 0) {
+                        samplesRead(buffer, count)
+                        if (decoder.acceptWaveForm(buffer, count)) deliver(decoder.result)
+                    }
+                }
+                if (!request.cancelled && request.held) {
+                    deliver(decoder.finalResult)
+                    val words = phrases.joinToString(" ")
+                    main.post { if (current === request) {
+                        if (words.isNotEmpty()) text(words, true) else status("Didn't catch that")
+                    } }
+                }
+            }
+        }
+    }
+
+    private fun failed(request: Request, failure: Throwable) = main.post {
+        if (current === request) {
+            current = null
+            state(VoiceState.FAILED)
+            android.util.Log.w("SolakeVoice", "Offline speech failed", failure)
+            status(if (failure is SecurityException) "Allow microphone access in Android settings."
+                else "Could not start offline voice. Check free storage and microphone access, then try again.")
+        }
+    }
+
+    override fun close() {
+        closed = true
+        pause()
+        worker.execute { model?.close(); model = null }
     }
 
     private companion object {
-        const val RESTART_MS = 250L
-        const val RETRY_MS = 1500L
-        // SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED / ERROR_LANGUAGE_UNAVAILABLE (API 31).
-        const val ERROR_LANGUAGE_NOT_SUPPORTED = 12
-        const val ERROR_LANGUAGE_UNAVAILABLE = 13
+        // Old sessions drain before a new panel or language can open a second microphone or model.
+        val worker = Executors.newSingleThreadExecutor()
     }
 }

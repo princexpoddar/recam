@@ -11,6 +11,7 @@ import com.rehearsecam.app.ui.*
 import com.rehearsecam.contracts.*
 import com.rehearsecam.contracts.SessionState.*
 import com.rehearsecam.voice.OnDeviceInput
+import com.rehearsecam.voice.VoiceState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -50,43 +51,66 @@ internal fun InputPanel(controls: CameraControls, language: Lang, stage: Session
     val context = LocalContext.current
     val latest by rememberUpdatedState(submit)
     val latestHeard by rememberUpdatedState(heard)
+    var voiceState by remember { mutableStateOf(VoiceState.IDLE) }
     val input = remember(context) { OnDeviceInput(context, { text, held -> if (held) latest(text) else latestHeard(text) },
-        { controls.message = it }) }
+        { controls.message = it }, {
+            voiceState = it
+            controls.preparingVoice = it == VoiceState.PREPARING
+        }, { buffer, count -> controls.voiceMeter?.accept(buffer, count) }) }
     val activity = context as? MainActivity
     val locale = if (language == Lang.HI) Locale.forLanguageTag("hi-IN") else Locale.ENGLISH
-    DisposableEffect(input,activity,language) {
-        activity?.talkKey = { down ->
-            controls.listening = down
-            if (down) input.start(locale) else input.release()
-        }
-        onDispose { activity?.talkKey = null; controls.listening = false; input.close() }
-    }
+    DisposableEffect(input) { onDispose { input.close() } }
     val preferences = remember(context) { context.getSharedPreferences("camera-guidance", android.content.Context.MODE_PRIVATE) }
     var handsFree by remember { mutableStateOf(preferences.getBoolean("hands-free", true)) }
     val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState().value
-    val micGranted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+    var permissionResult by remember { mutableIntStateOf(0) }
+    val requestMic = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { permissionResult++ }
+    val micGranted = remember(resumed, permissionResult, controls.ready) {
+        androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
         android.content.pm.PackageManager.PERMISSION_GRANTED
-    // The recorder owns the microphone during a take, so hands-free listening pauses between "start" and the review.
-    val active = handsFree && micGranted && resumed == androidx.lifecycle.Lifecycle.State.RESUMED &&
+    }
+    val canListen = micGranted && resumed == androidx.lifecycle.Lifecycle.State.RESUMED &&
+        !(stage == ARMED && controls.busy) &&
         stage in listOf(PREFLIGHT, SETUP, REHEARSAL, ARMED, REVIEW)
-    DisposableEffect(input, active, language) {
-        controls.handsFree = active
+    DisposableEffect(input, activity, canListen, stage, language) {
+        activity?.talkKey = when {
+            stage == CAPTURE -> { down -> if (down && !controls.busy) controls.stop() }
+            canListen -> { down ->
+                controls.listening = down
+                if (down) input.start(locale) else input.release()
+            }
+            else -> null
+        }
+        onDispose { activity?.talkKey = null; controls.listening = false; input.pause() }
+    }
+    val active = handsFree && canListen
+    LaunchedEffect(input, active, language, stage) {
         input.handsFree(if (active) locale else null)
-        onDispose { controls.handsFree = false; input.handsFree(null) }
+    }
+    DisposableEffect(controls, voiceState) {
+        controls.handsFree = voiceState == VoiceState.PREPARING || voiceState == VoiceState.LISTENING
+        onDispose { controls.handsFree = false }
     }
     var show by remember { mutableStateOf(false) }
+    if (!show && voiceState == VoiceState.PREPARING)
+        Caption("Preparing offline voice…", color = Tokens.mutedFg)
     Disclosure("Voice and text commands", show, { show = !show }, icon = androidx.compose.material.icons.Icons.Outlined.KeyboardVoice) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text("Hands-free voice", androidx.compose.ui.Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Tokens.fg)
             BrandSwitch(handsFree) { handsFree = it; preferences.edit().putBoolean("hands-free", it).apply() }
         }
         Caption(when {
+            !micGranted -> "Allow microphone access to use English or Hindi voice commands."
+            voiceState == VoiceState.FAILED -> "Voice unavailable. Toggle hands-free voice to retry."
+            voiceState == VoiceState.PREPARING -> "Preparing offline voice…"
             controls.listening -> "Listening. Release the button to finish."
-            active -> "Listening for commands. Say \"rehearse\", \"check\", \"start\" or \"take three photos\". " +
+            active && voiceState == VoiceState.LISTENING -> "Listening for commands. Say \"rehearse\", \"check\", \"start\" or \"take three photos\". " +
                 "Show an open palm or press a volume button to stop a take."
             handsFree && stage == CAPTURE -> "Paused while recording. Show an open palm or press a volume button to stop."
             else -> "Hold a volume or headset button to speak. Try \"rehearse\", \"start\" or \"take three photos\"."
         }, color = if (controls.listening || active) Tokens.brand else Tokens.mutedFg)
+        if (!micGranted) OutlineButton("Allow microphone", { requestMic.launch(android.Manifest.permission.RECORD_AUDIO) }, compact = true)
         var command by remember { mutableStateOf("") }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {

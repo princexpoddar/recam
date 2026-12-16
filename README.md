@@ -53,7 +53,7 @@ The Compose screenshot tests use a simulated camera preview and sample review da
 | Cooking | Keep working hands in view above the counter. |
 | Product | Check focus and composition, then compare ranked photos from a burst. |
 
-English and Hindi commands also work as text. Offline voice input needs Android 12+ and an installed on-device recognizer. Buttons and gestures work independently.
+English and Hindi speech recognition runs locally on Android 10 and newer using bundled Vosk models. Grant microphone access and wait for “Listening for commands” on first use. Commands also work as text or gestures.
 
 ## How Solake plans the shot
 

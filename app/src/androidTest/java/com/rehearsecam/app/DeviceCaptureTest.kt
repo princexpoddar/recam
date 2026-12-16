@@ -43,6 +43,23 @@ class DeviceCaptureTest {
         File(folder,"$name.png").outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
     }
 
+    @Test fun volumeKeyTemporarilyTakesOverHandsFreeVoice() {
+        action("Prepare shot")
+        action("Voice and text commands")
+        fun waitForCaption(prefix: String, timeoutMs: Long = 30_000) = ui.waitUntil(timeoutMs) {
+            ui.onAllNodes(hasText(prefix, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        // A clean AVD must install its language assets and initialize native inference first.
+        waitForCaption("Listening for commands", timeoutMs = 180_000)
+        fun volume(action: Int) = ui.runOnUiThread {
+            ui.activity.dispatchKeyEvent(android.view.KeyEvent(action, android.view.KeyEvent.KEYCODE_VOLUME_UP))
+        }
+        volume(android.view.KeyEvent.ACTION_DOWN)
+        try { waitForCaption("Release the button to finish") }
+        finally { volume(android.view.KeyEvent.ACTION_UP) }
+        waitForCaption("Listening for commands")
+    }
+
     @Test fun rehearsalRecordingPlaybackLogAndDelete() {
         val context = ui.activity.applicationContext
         val archive = SessionArchive(context)
