@@ -31,7 +31,7 @@ internal fun dispatch(command: Command, session: SessionController, controls: Ca
     if (command == Command.Again && session.state == REVIEW) { session.advance(); return }
     val device = controls.camera ?: return
     when (command) {
-        Command.Start -> if (session.state == ARMED) controls.start(session)
+        Command.Start -> if (session.state == ARMED || session.recordAnyway()) controls.start(session)
         Command.Stop -> if (session.state == CAPTURE) controls.stop()
         Command.Again -> if (session.state == REVIEW) session.advance()
         Command.Rehearse -> if (session.state == SETUP) session.advance()
@@ -46,23 +46,47 @@ internal fun dispatch(command: Command, session: SessionController, controls: Ca
 }
 
 @Composable
-internal fun InputPanel(controls: CameraControls, language: Lang, submit: (String) -> Unit) {
+internal fun InputPanel(controls: CameraControls, language: Lang, stage: SessionState, submit: (String) -> Unit, heard: (String) -> Unit) {
     val context = LocalContext.current
     val latest by rememberUpdatedState(submit)
-    val input = remember(context) { OnDeviceInput(context, { latest(it) }, { controls.message = it }) }
+    val latestHeard by rememberUpdatedState(heard)
+    val input = remember(context) { OnDeviceInput(context, { text, held -> if (held) latest(text) else latestHeard(text) },
+        { controls.message = it }) }
     val activity = context as? MainActivity
+    val locale = if (language == Lang.HI) Locale.forLanguageTag("hi-IN") else Locale.ENGLISH
     DisposableEffect(input,activity,language) {
         activity?.talkKey = { down ->
             controls.listening = down
-            if (down) input.start(if (language == Lang.HI) Locale.forLanguageTag("hi-IN") else Locale.ENGLISH) else input.release()
+            if (down) input.start(locale) else input.release()
         }
         onDispose { activity?.talkKey = null; controls.listening = false; input.close() }
     }
+    val preferences = remember(context) { context.getSharedPreferences("camera-guidance", android.content.Context.MODE_PRIVATE) }
+    var handsFree by remember { mutableStateOf(preferences.getBoolean("hands-free", true)) }
+    val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState().value
+    val micGranted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+        android.content.pm.PackageManager.PERMISSION_GRANTED
+    // The recorder owns the microphone during a take, so hands-free listening pauses between "start" and the review.
+    val active = handsFree && micGranted && resumed == androidx.lifecycle.Lifecycle.State.RESUMED &&
+        stage in listOf(PREFLIGHT, SETUP, REHEARSAL, ARMED, REVIEW)
+    DisposableEffect(input, active, language) {
+        controls.handsFree = active
+        input.handsFree(if (active) locale else null)
+        onDispose { controls.handsFree = false; input.handsFree(null) }
+    }
     var show by remember { mutableStateOf(false) }
     Disclosure("Voice and text commands", show, { show = !show }, icon = androidx.compose.material.icons.Icons.Outlined.KeyboardVoice) {
-        Caption(if (controls.listening) "Listening. Release the button to finish."
-            else "Hold a volume or headset button to speak. Try \"rehearse\", \"start\" or \"take three photos\".",
-            color = if (controls.listening) Tokens.brand else Tokens.mutedFg)
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text("Hands-free voice", androidx.compose.ui.Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Tokens.fg)
+            BrandSwitch(handsFree) { handsFree = it; preferences.edit().putBoolean("hands-free", it).apply() }
+        }
+        Caption(when {
+            controls.listening -> "Listening. Release the button to finish."
+            active -> "Listening for commands. Say \"rehearse\", \"check\", \"start\" or \"take three photos\". " +
+                "Show an open palm or press a volume button to stop a take."
+            handsFree && stage == CAPTURE -> "Paused while recording. Show an open palm or press a volume button to stop."
+            else -> "Hold a volume or headset button to speak. Try \"rehearse\", \"start\" or \"take three photos\"."
+        }, color = if (controls.listening || active) Tokens.brand else Tokens.mutedFg)
         var command by remember { mutableStateOf("") }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {

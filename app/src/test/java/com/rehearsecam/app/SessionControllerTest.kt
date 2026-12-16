@@ -31,6 +31,35 @@ class SessionControllerTest {
         assertNull(report.presetPassed)
     }
 
+    @Test fun recordAnywayAfterRepeatedFailedChecks() {
+        val engine = FakeEngine().apply { verifies = false }
+        val session = SessionController(engine)
+        session.configure(device)
+        repeat(5) { advance(session) }
+        assertEquals(REHEARSAL, session.state)
+        assertEquals(1, session.failedChecks)
+        assertFalse(session.canRecordAnyway)
+        assertFalse(session.recordAnyway())
+        advance(session)
+        assertEquals(REHEARSAL, session.state)
+        assertTrue(session.canRecordAnyway)
+        assertTrue(session.recordAnyway())
+        assertEquals(ARMED, session.state)
+        session.startTake(true)
+        assertEquals(CAPTURE, session.state)
+        session.advance()
+        assertEquals("UNVERIFIED_FRAMING", requireNotNull(session.report).issues.first().code)
+        session.advance()
+        assertEquals(SETUP, session.state)
+        assertEquals(0, session.failedChecks)
+        engine.verifies = true
+        repeat(3) { advance(session) }
+        assertEquals(ARMED, session.state)
+        session.startTake(true)
+        session.advance()
+        assertTrue(requireNotNull(session.report).issues.none { it.code == "UNVERIFIED_FRAMING" })
+    }
+
     @Test fun fullSessionAndSecondTake() {
         val session = SessionController(FakeEngine())
         session.configure(device)

@@ -39,6 +39,7 @@ internal class CameraControls(private val scope: kotlinx.coroutines.CoroutineSco
     var preflightOk by mutableStateOf(false)
     var message by mutableStateOf("")
     var listening by mutableStateOf(false)
+    var handsFree by mutableStateOf(false)
     var countdown by mutableStateOf(0)
     private var countdownJob: kotlinx.coroutines.Job? = null
     fun cancelCountdown() { countdownJob?.cancel(); countdown = 0 }
@@ -115,7 +116,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
     val thermal = thermalPolicy(context,debug)
     val perception = remember(owner, view) { com.rehearsecam.perception.FramePerception(context.applicationContext) }
     val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState().value
-    val meterActive = resumed == androidx.lifecycle.Lifecycle.State.RESUMED && !controls.listening &&
+    val meterActive = resumed == androidx.lifecycle.Lifecycle.State.RESUMED && !controls.listening && !controls.handsFree &&
         thermal == com.rehearsecam.perception.ThermalPolicy.FULL && stage in listOf(SessionState.PREFLIGHT,SessionState.SETUP,SessionState.REHEARSAL) &&
         ContextCompat.checkSelfPermission(context,Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     DisposableEffect(meterActive,perception) {

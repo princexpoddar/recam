@@ -187,7 +187,7 @@ class DemoRecording {
                     if (stage == SETUP) ShotOptions(session)
                     if (stage != CAPTURE) Disclosure("Camera controls", false, {}, icon = Icons.Outlined.Tune) {}
                 }
-                InputPanel(controls, session.language) {}
+                InputPanel(controls, session.language, stage, {}, {})
             }
         }
     }

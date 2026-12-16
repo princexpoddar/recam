@@ -85,6 +85,13 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
             catch (e: Exception) { controls.message=e.message ?: "Director unavailable" }
         }
     }
+    // Hands-free speech runs all the time, so only short grammar commands act; anything else is ignored.
+    val heard: (String) -> Unit = { text ->
+        session.parse(text)?.let { command ->
+            controls.message = "Heard \"$text\""
+            dispatch(command,session,controls,scope)
+        }
+    }
     val setLevel: (LevelMode) -> Unit = { mode ->
         session.setLevelMode(mode)
         preferences.edit().putBoolean("strict-level", mode == LevelMode.STRICT).apply()
@@ -143,11 +150,17 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
                 primary()
             } else CameraPanel(controls, session) {
                 primary()
+                if (session.canRecordAnyway) {
+                    Caption("Framing hasn't passed after ${session.failedChecks} checks. You can still record: " +
+                        "Solake keeps guiding you and marks every moment out of frame in the review.")
+                    OutlineButton("Record anyway", { if (session.recordAnyway()) controls.start(session) },
+                        enabled = !controls.busy && controls.ready)
+                }
                 if (stage in listOf(PREFLIGHT, SETUP)) LevelCard(session, setLevel)
                 if (stage == SETUP) ShotOptions(session)
                 if (session.profile == Profile.TALK && stage == SETUP) ScriptField(session)
             }
-            InputPanel(controls, session.language, submit)
+            InputPanel(controls, session.language, stage, submit, heard)
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.rehearsecam.app
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -58,6 +59,25 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         prompt = message
     }
     private var liveSupervision = true
+    /** Rehearsal checks that failed in a row. After [RECORD_ANYWAY_AFTER] the user may record without a verified plan. */
+    var failedChecks by mutableIntStateOf(0)
+        private set
+    /** The current take was armed with "Record anyway", so its framing was never verified. */
+    var unverifiedTake = false
+        private set
+    val canRecordAnyway get() = state == REHEARSAL && failedChecks >= RECORD_ANYWAY_AFTER
+    /** Arms a take after repeated failed checks. Live guidance and the review still flag every moment out of frame. */
+    fun recordAnyway(): Boolean {
+        if (!canRecordAnyway) return false
+        unverifiedTake = true
+        failedChecks = 0
+        frames.clear()
+        state = ARMED
+        prompt = "Framing not verified. Solake still watches the take and flags any moment you leave the frame."
+        return true
+    }
+    private fun withUnverifiedNote(report: TakeReport, unverified: Boolean) = if (!unverified) report else
+        report.copy(issues = (listOf(Issue(0,report.outMs,"UNVERIFIED_FRAMING",null,Priority.INFO)) + report.issues).sortedBy { it.startMs })
     private val gaps = mutableListOf<Issue>()
     private var gapStart: Long? = null
     private var paused = false
@@ -192,7 +212,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         state = when (state) {
             IDLE -> PREFLIGHT
             PREFLIGHT -> SETUP
-            SETUP -> { plan = null; regionToMark = null; REHEARSAL }
+            SETUP -> { plan = null; regionToMark = null; failedChecks = 0; unverifiedTake = false; REHEARSAL }
             REHEARSAL -> {
                 val previous = plan
                 if (previous != null && (System.nanoTime()-lastFrameArrivalNs > 750_000_000L || !hasVerificationWindow(frames))) {
@@ -205,6 +225,10 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
                 plan = next
                 val envelope = decision?.envelope
                 archive?.submit { plan(next, envelope, verified) }
+                if (result != null) failedChecks = if (verified) 0 else failedChecks + 1
+                if (verified) unverifiedTake = false
+                else if (failedChecks >= RECORD_ANYWAY_AFTER)
+                    prompt = "Still not fitting. Rehearse again, or say \"start\" to record anyway."
                 if (verified) ARMED else REHEARSAL
             }
             ARMED -> {
@@ -229,16 +253,18 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
                 reviewedFrames = frames.toList()
                 val reviewed = engine.review(reviewedFrames).onVideoClock(firstCaptureOffsetNs)
                 if (!liveSupervision) gaps.add(Issue(0,takeTime(),"UNSUPERVISED_CAMERA",null,Priority.INFO))
-                report = if (gaps.isEmpty()) reviewed else reviewed.copy(
+                report = withUnverifiedNote(if (gaps.isEmpty()) reviewed else reviewed.copy(
                     scores = if (frames.isEmpty()) emptyMap() else reviewed.scores,
                     issues = (reviewed.issues+gaps).sortedBy { it.startMs }, outMs = maxOf(reviewed.outMs,takeTime()),
-                    presetPassed = null, recommendation = "Review the unsupervised interval before using this take.")
+                    presetPassed = null, recommendation = "Review the unsupervised interval before using this take."), unverifiedTake)
                 REVIEW
             }
             REVIEW -> {
                 plan = null
                 prompt = ""
                 audioSummary = ""
+                failedChecks = 0
+                unverifiedTake = false
                 device?.let { configure(it, true) }
                 SETUP
             }
@@ -263,6 +289,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         val configuredDevice = requireNotNull(device)
         val lang = language
         val recordedGaps = gaps.toList()
+        val unverified = unverifiedTake
         audioSummary = "Checking recorded audio…"
         viewModelScope.launch {
             try {
@@ -286,8 +313,8 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
                     replay.configure(shot,configuredDevice,lang)
                     replay.review(enriched).onVideoClock(offset)
                 }
-                val revised = if (recordedGaps.isEmpty()) updated else updated.copy(issues = (updated.issues+recordedGaps).sortedBy { it.startMs },
-                    recommendation=result.recommendation,outMs=result.outMs,presetPassed=null)
+                val revised = withUnverifiedNote(if (recordedGaps.isEmpty()) updated else updated.copy(issues = (updated.issues+recordedGaps).sortedBy { it.startMs },
+                    recommendation=result.recommendation,outMs=result.outMs,presetPassed=null), unverified)
                 val introWindows = windows.headMap(30_000L,false).values
                 val finalReport = if (shot.profile == Profile.TALK && introWindows.isNotEmpty()) {
                     val speech = introWindows.any { window -> window.labels.any { (label,score) ->
@@ -313,6 +340,8 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
 
     override fun onCleared() { archive?.close() }
 
+    companion object { const val RECORD_ANYWAY_AFTER = 2 }
+
     fun finish() {
         archive?.submit { finish() }
         id = java.util.UUID.randomUUID().toString()
@@ -324,6 +353,8 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         media = null
         bestPhotos = emptyList()
         plan = null
+        failedChecks = 0
+        unverifiedTake = false
         state = IDLE
         frames.clear()
         report = null

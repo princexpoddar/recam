@@ -19,7 +19,9 @@ class FakeEngine @Inject constructor() : Engine {
     override fun calibrate(frames: List<FrameObs>) = BodyCalibration(emptyMap(), 1.7f)
     override fun planFraming(rehearsal: List<FrameObs>, cal: BodyCalibration?) =
         FramingPlan(1f, 0f, 0f, listOf(render(Finding("READY", Priority.INFO))), emptyList())
-    override fun verify(frames: List<FrameObs>) = VerifyResult(true, null)
+    /** Set false to make every rehearsal check fail. */
+    var verifies = true
+    override fun verify(frames: List<FrameObs>) = VerifyResult(verifies, null)
     override fun rankBurst(frames: List<BurstFrame>) = frames.take(3).map { RankedPhoto(it.index, 1f, "Demo frame") }
     override fun review(takeLog: List<FrameObs>): TakeReport {
         val end = if (takeLog.size < 2) 0L else (takeLog.last().tNanos - takeLog.first().tNanos) / 1_000_000
