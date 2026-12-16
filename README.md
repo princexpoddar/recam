@@ -8,13 +8,14 @@
 
 iQOO Builders Cup · India Edition · **Productivity**
 
-**[Watch the narrated demo · 1:45](https://princexpoddar.github.io/solake/watch.html)**
-
 [Project write-up](docs/Solake-Writeup.pdf) · [Pitch PDF](docs/Solake-Pitch.pdf) · [Latest APK release](https://github.com/princexpoddar/solake/releases/latest)
 
 </div>
 
 ## Will the jump fit?
+
+https://github.com/user-attachments/assets/03209c80-1165-4941-a58c-63e009111c58
+
 
 You prop up your phone to film an audition. You can see your feet and the space above your head. Halfway through the routine, your hands clear the top of the frame. You find out three minutes later, on playback.
 
