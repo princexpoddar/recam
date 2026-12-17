@@ -64,6 +64,8 @@ class DefaultEngine : Engine {
             fireShutter = photoOut?.fire == true,
             envelope = f.model.envelope,
             safeRegion = f.model.safeRegion,
+            framingReady = f.model.subjectPresent && f.model.requiredInSafe &&
+                f.model.keepClearOverlap.values.none { it > .30f },
         )
     }
 

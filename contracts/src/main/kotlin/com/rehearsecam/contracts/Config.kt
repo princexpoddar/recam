@@ -38,6 +38,8 @@ enum class LevelMode(val toleranceDegrees: Double) { RELAXED(8.0), STRICT(2.0) }
 @Serializable enum class Guidance { VISUAL, SPOKEN, QUIET }
 @Serializable enum class Subject { PERSON, OBJECT, HELD_OBJECT }
 @Serializable enum class Trigger { MANUAL, TIMER, WHEN_READY }
+@Serializable enum class VideoStart { MANUAL, TIMER, FRAMED, THUMB }
+@Serializable enum class VideoStop { MANUAL, TIMED, PALM }
 
 @Serializable
 data class ShotSpec(
@@ -63,6 +65,11 @@ data class ShotSpec(
     val productView: String = "whole item",
     val fixedOrientation: Boolean = false,
     val customReview: Boolean = false,
+    val delaySeconds: Int = 3,
+    val videoStart: VideoStart = VideoStart.MANUAL,
+    val videoStop: VideoStop = VideoStop.MANUAL,
+    // durationS estimates storage. Only an explicit timed stop may limit a recording.
+    val stopAfterSeconds: Int? = null,
 ) {
     val isPhoto: Boolean get() = medium == Medium.PHOTO || medium == null && profile in setOf(Profile.TRAVEL, Profile.PRODUCT)
     val tracksObject: Boolean get() = subject != Subject.PERSON

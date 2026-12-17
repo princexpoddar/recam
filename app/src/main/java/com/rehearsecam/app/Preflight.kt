@@ -72,7 +72,8 @@ internal fun PreflightPanel(context: Context, session: SessionController, contro
     }
     val enoughBattery = system.charging || (system.battery ?: 0) >= 20
     // HD baseline: 8 Mbit/s video plus 128 kbit/s audio, with 50% storage headroom.
-    val seconds = session.spec.durationS ?: 60
+    val seconds = session.spec.stopAfterSeconds?.takeIf { !session.spec.isPhoto && session.spec.videoStop == com.rehearsecam.contracts.VideoStop.TIMED }
+        ?: session.spec.durationS ?: 60
     val required = 8_128_000L * seconds / 8 * 3 / 2
     val enoughStorage = system.freeBytes >= required
     SideEffect { controls.preflightOk = enoughBattery && enoughStorage }

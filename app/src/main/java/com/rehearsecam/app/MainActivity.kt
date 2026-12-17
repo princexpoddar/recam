@@ -20,6 +20,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.text.KeyboardOptions
 import com.rehearsecam.app.ui.*
 import com.rehearsecam.contracts.*
+import com.rehearsecam.director.CapturePlanner
 import com.rehearsecam.director.ShotPlanner
 import com.rehearsecam.contracts.Lang
 import com.rehearsecam.contracts.LevelMode
@@ -75,11 +76,23 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
         if (firstOpen) { firstOpen = false; session.openCamera() }
     }
     val stage = session.state
+    val videoAction = when (session.spec.videoStart) {
+        VideoStart.MANUAL -> if (stage == ARMED) "Start take" else "Record video"
+        VideoStart.TIMER -> "Start video timer"
+        VideoStart.FRAMED -> "Wait for framing"
+        VideoStart.THUMB -> "Wait for thumbs-up"
+    }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val controls = rememberCameraControls(stage !in listOf(IDLE, REVIEW), session)
     BackHandler(enabled = stage != IDLE) {
-        if (!controls.busy) {
-            if (stage == CAPTURE) controls.stop() else session.finish()
+        if (controls.countdown > 0) controls.cancelStart(session)
+        else if (!controls.busy) {
+            when {
+                stage == CAPTURE -> controls.stop()
+                stage == ARMED -> controls.cancelStart(session)
+                session.plannerOpen -> session.showPlanner(false)
+                else -> session.finish()
+            }
         }
     }
     var editJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -94,7 +107,7 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
         val command = session.parse(text)
         if (session.plannerOpen) planShot(text)
         else if (command != null) dispatch(command,session,controls,scope)
-        else if (stage == SETUP && ShotPlanner.parse(session.spec,text) != null) planShot(text)
+        else if (stage == SETUP && (!director.available || CapturePlanner.recognizes(session.spec,text))) planShot(text)
         else scope.launch {
             try { runDirector(context,text,director,session,controls,scope) }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -103,7 +116,7 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
     }
     // Hands-free speech runs all the time, so only short grammar commands act; anything else is ignored.
     val heard: (String) -> Unit = { text ->
-        session.parse(text)?.let { command ->
+        if (!session.plannerOpen) session.parse(text)?.let { command ->
             controls.message = "Heard \"$text\""
             dispatch(command,session,controls,scope)
         }
@@ -140,26 +153,25 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
                 PrimaryButton(
                     when (stage) {
                         PREFLIGHT -> "Continue to setup"
-                        SETUP -> if (!session.spec.isPhoto) "Record video" else when (session.spec.trigger) {
+                        SETUP -> if (!session.spec.isPhoto) videoAction else when (session.spec.trigger) {
                             Trigger.MANUAL -> "Take photo"
                             Trigger.TIMER -> "Start photo timer"
                             Trigger.WHEN_READY -> "Take when ready"
                         }
                         REHEARSAL -> if (session.plan == null) "Plan framing" else "Verify new rehearsal"
-                        ARMED -> if (session.spec.isPhoto) "Take photo now" else "Start take"
+                        ARMED -> if (session.spec.isPhoto) "Take photo now" else if (controls.waiting != null) "Record now" else videoAction
                         CAPTURE -> "Stop take"
                         else -> "Another take"
                     },
                     onClick = {
                         when (stage) {
-                            SETUP -> if (!session.spec.isPhoto) {
-                                if (session.armDirect()) controls.start(session, withCountdown = false)
-                            } else when (session.spec.trigger) {
-                                Trigger.MANUAL -> dispatch(Command.Photos(session.spec.count),session,controls,scope)
-                                Trigger.TIMER -> controls.photoTimer { dispatch(Command.Photos(session.spec.count),session,controls,scope) }
-                                Trigger.WHEN_READY -> session.armDirect()
+                            SETUP -> if (!session.spec.isPhoto) controls.beginVideo(session)
+                                else dispatch(Command.Start,session,controls,scope)
+                            ARMED -> when {
+                                session.spec.isPhoto -> dispatch(Command.Photos(session.spec.count),session,controls,scope)
+                                controls.waiting != null -> controls.start(session)
+                                else -> controls.beginVideo(session)
                             }
-                            ARMED -> if (session.spec.isPhoto) dispatch(Command.Photos(session.spec.count),session,controls,scope) else controls.start(session)
                             CAPTURE -> controls.stop()
                             else -> session.advance()
                         }
@@ -180,8 +192,18 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
             } else CameraPanel(controls, session) {
                 primary()
                 if (stage == ARMED && session.spec.isPhoto) Caption("Waiting for a steady, sharp frame. You can take it now.")
-                if (stage == ARMED && session.spec.isPhoto) GhostButton("Cancel automatic shutter",session::disarmPhoto)
-                if (controls.countdown > 0) GhostButton("Cancel timer",controls::cancelCountdown)
+                if (stage == ARMED && session.spec.isPhoto) GhostButton("Cancel automatic shutter",session::disarm)
+                if (stage == ARMED && !session.spec.isPhoto && !controls.busy)
+                    GhostButton("Back to setup",{ controls.cancelStart(session) })
+                if (controls.countdown > 0) GhostButton("Cancel timer",{ controls.cancelStart(session) })
+                if (stage == CAPTURE) {
+                    val shot = session.spec
+                    when (shot.videoStop) {
+                        VideoStop.TIMED -> Caption("Recording for ${shot.stopAfterSeconds}s · Stop anytime")
+                        VideoStop.PALM -> Caption("Hold an open palm for 3s to stop. Lower it to cancel.")
+                        VideoStop.MANUAL -> Caption("Tap Stop or press a volume button.")
+                    }
+                }
                 if (stage == SETUP && !controls.busy) {
                     if (session.spec.tracksObject && session.regionToMark == null) OutlineButton("Select product", { session.askForRegion("product") })
                     ShotChat(session, controls, planShot)
@@ -190,11 +212,11 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
                         OutlineButton("Rehearse", session::advance, compact = true)
                 }
                 if (stage == REHEARSAL && !session.canRecordAnyway)
-                    OutlineButton("Record now", { if (session.armDirect()) controls.start(session,false) }, enabled=controls.ready && !controls.busy)
+                    OutlineButton("Record now", { if (session.armDirect()) controls.start(session) }, enabled=controls.ready && !controls.busy)
                 if (session.canRecordAnyway) {
                     Caption("Framing hasn't passed after ${session.failedChecks} checks. You can still record: " +
                         "Solake keeps guiding you and marks every moment out of frame in the review.")
-                    OutlineButton("Record anyway", { if (session.recordAnyway()) controls.start(session) },
+                    OutlineButton("Record anyway", { controls.beginVideo(session) },
                         enabled = !controls.busy && controls.ready)
                 }
                 if (stage == PREFLIGHT) LevelCard(session, setLevel)

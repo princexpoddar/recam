@@ -65,4 +65,5 @@ data class FrameObs(
     val otherPosesWorld: List<List<Lm>> = emptyList(),
     val objectBox: NormRect? = null,
     val objectLuma: Float? = null,
+    val freshHands: Boolean = true, // false when this preview frame reuses a previous hand detection
 )

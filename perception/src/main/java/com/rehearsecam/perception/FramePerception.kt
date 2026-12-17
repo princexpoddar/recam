@@ -22,6 +22,7 @@ class FramePerception(private val context: Context) : AutoCloseable {
     @Volatile var state = SessionState.IDLE
     @Volatile var objectRegion: NormRect? = null
     @Volatile var objectOnly = false
+    @Volatile var watchGestures = false
     private val productTracker = ProductTracker()
     @Volatile var profile = Profile.DANCE
     @Volatile var thermal = ThermalPolicy.FULL
@@ -99,6 +100,7 @@ class FramePerception(private val context: Context) : AutoCloseable {
         val runFace = !schedule.poseOnly && due(lastFace, if (capture) 5 else if (rehearsal) 15 else 7)
         if (!runPose && !runHand && !runFace) return
         if (objectOnly && lastPose >= 0 && time - lastPose < 90) return
+        val detectHands = runHand && (!objectOnly || watchGestures)
         if (objectOnly) lastPose = time
         val raw = image.toBitmap()
         val crop = image.cropRect
@@ -118,7 +120,7 @@ class FramePerception(private val context: Context) : AutoCloseable {
                 world = result.worldLandmarks().firstOrNull()?.map { Lm(it.x(), it.y(), it.z(), it.visibility().orElse(1f)) }
                 lastPose = time
             }
-            if (runHand && !objectOnly) {
+            if (detectHands) {
                 val result = handTask.value.recognizeForVideo(mp, time)
                 hands = result.landmarks().mapIndexed { index, points ->
                     val category = result.gestures().getOrNull(index)?.maxByOrNull { it.score() }
@@ -174,7 +176,7 @@ class FramePerception(private val context: Context) : AutoCloseable {
             contrast = q.contrast
             val obs = FrameObs(image.imageInfo.timestamp, zoom, front, pose, world, hands, face,
                 q.luma, q.chroma, q.sharpness, imu.read(), audio?.latest, mask,
-                otherPoses = additionalPoses, otherPosesWorld = additionalWorlds, objectBox = product, objectLuma = q.luma.face.takeIf { product != null })
+                freshHands = detectHands, otherPoses = additionalPoses, otherPosesWorld = additionalWorlds, objectBox = product, objectLuma = q.luma.face.takeIf { product != null })
             if (!updates.tryEmit(obs)) runBlocking { updates.emit(obs) }
         } finally {
             mp.close()

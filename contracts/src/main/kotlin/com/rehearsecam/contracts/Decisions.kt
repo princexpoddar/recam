@@ -32,6 +32,7 @@ data class FrameDecision(
     val fireShutter: Boolean,
     val envelope: NormRect?,          // for HUD overlay
     val safeRegion: NormRect,         // for HUD overlay
+    val framingReady: Boolean = false,
 )
 
 @Serializable

@@ -278,7 +278,7 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
     val supportsBoost get() = ::camera.isInitialized && camera.cameraInfo.isLowLightBoostSupported
     val supervisesVideo get() = ::video.isInitialized && video in bound && bound.any { it is ImageAnalysis }
 
-    fun start(onStarted: () -> Unit, onProgress: (Long,Long,Double?) -> Unit, onFinish: (Uri?, String?) -> Unit) {
+    fun start(limitSeconds: Int? = null, onStarted: () -> Unit, onProgress: (Long,Long,Double?) -> Unit, onFinish: (Uri?, String?) -> Unit) {
         check(recording == null)
         if (boundStabilisation != stabilisation) {
             try { bind() } catch (e: IllegalArgumentException) {
@@ -288,7 +288,9 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
         }
         if (video !in bound) bind(videoOnly = true)
         val output = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
-            .setContentValues(values("Movies", "mp4", "video/mp4")).build()
+            .setContentValues(values("Movies", "mp4", "video/mp4"))
+            .apply { limitSeconds?.let { setDurationLimitMillis(it * 1000L) } }
+            .build()
         val pending = video.output.prepareRecording(context, output)
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             pending.withAudioEnabled()
@@ -302,7 +304,9 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
                     })
                 is VideoRecordEvent.Finalize -> {
                     recording = null
-                    if (event.hasError()) onFinish(null, "Recording failed (${event.error})")
+                    val timedEnd = limitSeconds != null && event.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED &&
+                        event.recordingStats.numBytesRecorded > 0 && event.outputResults.outputUri != Uri.EMPTY
+                    if (event.hasError() && !timedEnd) onFinish(null, "Recording failed (${event.error})")
                     else onFinish(event.outputResults.outputUri, null)
                 }
             }

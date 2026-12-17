@@ -199,6 +199,68 @@ class DeviceCaptureTest {
         }
     }
 
+    @Test fun guidedTimerCanBeCancelledAndTheClipStopsAtRecordedDuration() {
+        val context = ui.activity.applicationContext
+        val archive = SessionArchive(context)
+        val existing = archive.sessions().map { it.id }.toSet()
+        val before = media(context)
+        try {
+            action("Plan my shot")
+            action("Guide me")
+            action("Waist up")
+            action("After a delay")
+            action("5 seconds")
+            action("After a duration")
+            ui.onNode(hasSetTextAction()).performTextInput("three seconds")
+            action("Apply")
+            action("Plan my shot")
+            action("Start video timer")
+            action("Cancel timer")
+            action("Start video timer")
+            ui.waitUntil(90_000) { ui.onAllNodesWithText("Another take").fetchSemanticsNodes().isNotEmpty() }
+            val uri = (media(context) - before).single()
+            val reader = MediaMetadataRetriever()
+            try {
+                reader.setDataSource(context,uri)
+                val duration = requireNotNull(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)).toLong()
+                assertTrue("Timed clip lasted $duration ms",duration in 2400L..3600L)
+                assertNotNull(reader.getFrameAtTime(1_000_000,MediaMetadataRetriever.OPTION_CLOSEST_SYNC))
+            } finally { reader.release() }
+            action("Another take")
+            action("End session")
+        } finally {
+            archive.sessions().filter { it.id !in existing }.forEach { archive.delete(it.id) }
+            archive.close()
+        }
+    }
+
+    @Test fun unclearBriefAsksOnceAndAllowsSkippingOrDisarming() {
+        val archive = SessionArchive(ui.activity.applicationContext)
+        val existing = archive.sessions().map { it.id }.toSet()
+        try {
+            action("Plan my shot")
+            ui.onNode(hasSetTextAction()).performTextInput("Film my footwork and stop when the song ends")
+            action("Apply")
+            ui.onNode(hasText("When should recording stop?",substring = true)).assertExists()
+            action("Skip")
+            action("When to start")
+            action("When framed")
+            action("Plan my shot")
+            action("Wait for framing")
+            action("Back to setup")
+            action("Plan my shot")
+            action("When to stop")
+            action("Hold palm 3s")
+            ui.onNode(hasText("Hold palm 3s to stop",substring = true)).assertExists()
+            action("Undo")
+            ui.onNode(hasText("Stop with button",substring = true)).assertExists()
+            action("End session")
+        } finally {
+            archive.sessions().filter { it.id !in existing }.forEach { archive.delete(it.id) }
+            archive.close()
+        }
+    }
+
     @Test fun photoTimerCanBeCancelledAndSavesTheRequestedLook() {
         val context = ui.activity.applicationContext
         val archive = SessionArchive(context)

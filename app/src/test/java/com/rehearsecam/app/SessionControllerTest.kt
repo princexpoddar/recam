@@ -32,6 +32,32 @@ class SessionControllerTest {
         assertTrue(session.conversation.last().second.contains("What should stay"))
     }
 
+    @Test fun cancellingOrOverridingAnEditDropsUnansweredQuestions() = kotlinx.coroutines.runBlocking {
+        val session = SessionController(FakeEngine())
+        session.openCamera()
+        editShot("Film my footwork and stop when the song ends",session,null)
+        assertTrue(session.plannerOpen)
+        assertEquals(1,session.questions.size)
+        editShot("after a duration",session,null)
+        editShot("30 seconds",session,null)
+        assertEquals(30,session.spec.stopAfterSeconds)
+        assertEquals(listOf("feet"),session.spec.mustVisible)
+        assertEquals(SETUP,session.state)
+        assertTrue(session.questions.isEmpty())
+        session.undoEdit()
+        assertEquals(VideoStop.MANUAL,session.spec.videoStop)
+        editShot("guide me",session,null)
+        session.showPlanner(false)
+        assertTrue(session.questions.isEmpty())
+        session.showPlanner(true)
+        editShot("change the mood",session) {
+            session.showPlanner(false)
+            "full body dance video"
+        }
+        assertFalse(session.plannerOpen)
+        assertEquals(listOf("feet"),session.spec.mustVisible)
+    }
+
     @Test fun verificationRejectsOnePoseAndTrackingGaps() {
         assertFalse(hasVerificationWindow(listOf(frame(0))))
         assertFalse(hasVerificationWindow((0..30).filterNot { it in 10..20 }.map(::frame)))

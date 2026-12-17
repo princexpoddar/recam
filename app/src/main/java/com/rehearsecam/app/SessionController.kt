@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import androidx.lifecycle.ViewModel
 import com.rehearsecam.contracts.*
+import com.rehearsecam.director.PlanQuestion
 import com.rehearsecam.contracts.SessionState.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -117,6 +118,19 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
     var regionToMark by mutableStateOf<String?>(null)
         private set
     var plannerOpen by mutableStateOf(false)
+        private set
+    var questions by mutableStateOf(emptyList<PlanQuestion>())
+        private set
+    fun planQuestions(next: List<PlanQuestion>) {
+        revision++
+        questions = next
+        if (next.isNotEmpty()) plannerOpen = true
+    }
+    fun showPlanner(open: Boolean) {
+        if (open == plannerOpen) return
+        plannerOpen = open
+        planQuestions(emptyList())
+    }
     var conversation by mutableStateOf(emptyList<Pair<String,String>>())
         private set
     var canUndo by mutableStateOf(false)
@@ -141,9 +155,9 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         changeSpec(defaultSpec(profile).copy(medium=medium))
         reply("Reset",com.rehearsecam.director.ShotPlanner.describe(spec))
     }
-    fun checks() { if (state == SETUP) { plannerOpen = false; state = PREFLIGHT } }
+    fun checks() { if (state == SETUP) { showPlanner(false); state = PREFLIGHT } }
     fun armDirect(): Boolean {
-        plannerOpen = false
+        showPlanner(false)
         if (state !in listOf(SETUP, REHEARSAL)) return state == ARMED
         startArchive()
         regionToMark = null
@@ -153,7 +167,14 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         state = ARMED
         return true
     }
-    fun disarmPhoto() { if (state == ARMED && spec.isPhoto) { state = SETUP; prompt = "" } }
+    fun disarm() {
+        if (state != ARMED) return
+        state = SETUP
+        prompt = ""
+        plan = null
+        unverifiedTake = false
+        device?.let { configure(it, true) }
+    }
     fun askForRegion(label: String) {
         if (state == SETUP) regionToMark = label
     }
@@ -246,6 +267,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         subject = if (p == Profile.PRODUCT) Subject.OBJECT else Subject.PERSON, guidance = Guidance.VISUAL, customReview = true)
     fun changeSpec(value: ShotSpec) {
         if (state !in listOf(IDLE, PREFLIGHT, SETUP)) return
+        questions = emptyList()
         previousSpec = spec
         canUndo = true
         revision++
@@ -317,7 +339,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         state = when (state) {
             IDLE -> PREFLIGHT
             PREFLIGHT -> SETUP
-            SETUP -> { startArchive(); plannerOpen = false; plan = null; regionToMark = null; failedChecks = 0; unverifiedTake = false; REHEARSAL }
+            SETUP -> { startArchive(); showPlanner(false); plan = null; regionToMark = null; failedChecks = 0; unverifiedTake = false; REHEARSAL }
             REHEARSAL -> {
                 val previous = plan
                 if (previous != null && (System.nanoTime()-lastFrameArrivalNs > 750_000_000L || !hasVerificationWindow(frames))) {
@@ -464,7 +486,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         unverifiedTake = false
         state = IDLE
         revision++
-        plannerOpen = false
+        showPlanner(false)
         previousSpec = null
         canUndo = false
         conversation = emptyList()

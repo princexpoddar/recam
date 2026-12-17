@@ -46,25 +46,57 @@ internal class CameraControls(private val scope: kotlinx.coroutines.CoroutineSco
     var countdown by mutableStateOf(0)
     private var countdownJob: kotlinx.coroutines.Job? = null
     fun cancelCountdown() { countdownJob?.cancel(); if (countdown > 0) busy = false; countdown = 0 }
-    fun photoTimer(shoot: () -> Unit) {
+    var waiting by mutableStateOf<VideoStart?>(null)
+        private set
+    val cues = CaptureCues()
+    var palmSeconds by mutableIntStateOf(0)
+    fun clearStart() {
+        cancelCountdown()
+        waiting = null
+        cues.reset()
+        palmSeconds = 0
+    }
+    fun cancelStart(session: SessionController) {
+        clearStart()
+        session.disarm()
+    }
+    fun beginVideo(session: SessionController, fromVoice: Boolean = false) {
+        if (busy || !ready || session.spec.isPhoto) return
+        val direct = session.state == SessionState.SETUP
+        if (!session.recordAnyway() && !session.armDirect()) return
+        when (val mode = session.spec.videoStart) {
+            VideoStart.FRAMED, VideoStart.THUMB -> {
+                cues.reset()
+                waiting = mode
+            }
+            VideoStart.TIMER -> start(session, session.spec.delaySeconds)
+            VideoStart.MANUAL -> start(session, if (direct && !fromVoice) 0 else 3)
+        }
+    }
+    fun photoTimer(seconds: Int, shoot: () -> Unit) {
         if (busy) return
         busy = true
         countdownJob = scope.launch {
-            for (n in 3 downTo 1) { countdown = n; kotlinx.coroutines.delay(1000) }
+            for (n in seconds downTo 1) { countdown = n; kotlinx.coroutines.delay(1000) }
             countdown = 0; busy = false
             shoot()
         }
     }
-    fun start(session: SessionController, withCountdown: Boolean = true) {
+    fun start(session: SessionController, delaySeconds: Int = 0) {
+        if (busy || session.state != SessionState.ARMED) return
         val device = camera ?: return
+        waiting = null
+        cues.reset()
+        palmSeconds = 0
+        val limit = session.spec.stopAfterSeconds?.takeIf { session.spec.videoStop == VideoStop.TIMED }
         busy = true
         countdownJob = scope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
             try {
-                if (!withCountdown) androidx.compose.runtime.withFrameNanos { }
-                if (withCountdown) for (number in 3 downTo 1) { countdown = number; kotlinx.coroutines.delay(1000) }
+                if (delaySeconds == 0) androidx.compose.runtime.withFrameNanos { }
+                for (number in delaySeconds downTo 1) { countdown = number; kotlinx.coroutines.delay(1000) }
                 countdown = 0
                 if (camera !== device || session.state != SessionState.ARMED) { busy = false; return@launch }
-                device.start(onStarted = {
+                device.start(limitSeconds = limit, onStarted = {
                     session.startTake(device.supervisesVideo)
                     android.util.Log.i("SolakeMetrics","setup_ms=${session.setupMs}")
                     busy = false
@@ -90,7 +122,7 @@ internal fun rememberCameraControls(active: Boolean, session: SessionController)
     val controls = remember(scope) { CameraControls(scope) }
     DisposableEffect(active) {
         onDispose {
-            controls.cancelCountdown()
+            controls.clearStart()
             controls.camera?.close()
             controls.camera = null
             controls.busy = false
@@ -148,6 +180,8 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
         perception.profile = session.profile
         perception.objectRegion = session.spec.objectRegion.takeIf { session.spec.tracksObject }
         perception.objectOnly = session.spec.subject == Subject.OBJECT
+        perception.watchGestures = controls.waiting == VideoStart.THUMB ||
+            stage == SessionState.CAPTURE && session.spec.videoStop == VideoStop.PALM
         perception.preparingVoice = controls.preparingVoice
     }
     var observation by remember { mutableStateOf<FrameObs?>(null) }
@@ -213,13 +247,19 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
             val visual = session.profile == Profile.SIGN
             val decision = session.decision
             if (!controls.busy) decision?.camera?.forEach { commands.trySend(session.revision to it) }
-            if (!session.plannerOpen) when (hold.update(frame.hands, frame.tNanos)) {
-                Gesture.THUMB_UP -> if (session.state == SessionState.ARMED) dispatch(Command.Start,session,controls,scope)
-                Gesture.OPEN_PALM -> dispatch(Command.Stop,session,controls,scope)
-                Gesture.VICTORY -> if (session.spec.isPhoto) dispatch(Command.Photos(session.spec.count),session,controls,scope)
-                Gesture.CLOSED_FIST -> Unit
-                else -> Unit
-            }
+            if (!session.plannerOpen && !controls.busy && controls.ready && !session.spec.isPhoto) {
+                val signal = controls.cues.update(session.state, controls.waiting, session.spec.videoStop,
+                    frame, decision?.framingReady == true)
+                controls.palmSeconds = controls.cues.palmSeconds
+                when (signal) {
+                    CaptureCues.Signal.START -> controls.start(session)
+                    CaptureCues.Signal.STOP -> controls.stop()
+                    CaptureCues.Signal.NONE -> Unit
+                }
+            } else controls.cues.reset()
+            if (session.spec.isPhoto && !session.plannerOpen && session.spec.trigger == Trigger.MANUAL &&
+                frame.freshHands && hold.update(frame.hands,frame.tNanos) == Gesture.VICTORY)
+                dispatch(Command.Photos(session.spec.count),session,controls,scope)
             if (decision?.fireShutter == true && session.state == SessionState.ARMED && session.spec.isPhoto && !session.plannerOpen) dispatch(Command.Photos(session.spec.count),session,controls,scope)
             if (!quietTake && !visual && session.spec.guidance == Guidance.SPOKEN && !session.plannerOpen) decision?.utterances?.filter {
                 (!perception.thermal.poseOnly || it.priority == Priority.CRITICAL) && !(session.state == SessionState.SETUP && it.findingCode == "SUBJECT_LOST")
@@ -244,6 +284,14 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
     val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
     val frameHeight = with(androidx.compose.ui.platform.LocalDensity.current) { window.height.toDp() } * if (portrait) .50f else .44f
     val caption = when {
+        stage == SessionState.CAPTURE && controls.palmSeconds > 0 ->
+            "Stopping in ${controls.palmSeconds}… Lower your hand to cancel"
+        stage == SessionState.CAPTURE && session.spec.videoStop == VideoStop.PALM &&
+            (controls.camera?.supervisesVideo != true || thermal.poseOnly) -> "Palm detection paused. Use Stop or a volume button."
+        stage == SessionState.ARMED && controls.waiting == VideoStart.THUMB && thermal.poseOnly ->
+            "Gesture detection paused. Tap Record now to start."
+        stage == SessionState.ARMED && controls.waiting == VideoStart.THUMB -> "Hold a thumbs-up to start"
+        stage == SessionState.ARMED && controls.waiting == VideoStart.FRAMED -> "Waiting for your subject to stay in frame"
         session.spec.guidance == Guidance.QUIET || session.plannerOpen -> ""
         session.regionToMark != null -> "Tap two opposite corners of the ${session.regionToMark}."
         session.spec.tracksObject && stage == SessionState.SETUP && session.regionToMark == null -> when {

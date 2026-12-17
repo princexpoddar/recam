@@ -4,9 +4,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import com.rehearsecam.app.ui.*
 import com.rehearsecam.contracts.*
+import com.rehearsecam.director.CapturePlanner
+import com.rehearsecam.director.PlanQuestion
 import com.rehearsecam.director.ShotPlanner
 
 internal suspend fun editShot(input: String, session: SessionController, modelTurn: (suspend (String) -> String?)?) {
@@ -15,50 +18,76 @@ internal suspend fun editShot(input: String, session: SessionController, modelTu
     val revision = session.revision
     val stage = session.state
     val original = session.spec
-    var edit = ShotPlanner.parse(original,text)
-    if (modelTurn != null) {
+    val pending = session.questions
+    val first = session.conversation.isEmpty()
+    var result = CapturePlanner.plan(original, text, pending, firstTurn = first)
+    if (modelTurn != null && pending.isEmpty() && result.shot == original &&
+        result.questions == listOf(PlanQuestion.framing(original)) && result.note.isEmpty()) {
         val prompt = """Translate the latest camera request into a short English shot description. Current shot:
             ${ShotPlanner.describe(original)}. Recent edits: ${session.conversation.takeLast(2)}.
-            Mention only requested changes. Supported choices include photo/video, full body, waist up,
-            face only, hands only, feet only, product, orientation, lock zoom, timer and warm/cool/mono looks.
+            Mention only requested visual changes. Supported choices include full body, waist up,
+            face only, hands only, feet only, product, orientation, lock zoom and warm/cool/mono looks.
             If unclear reply UNKNOWN. User: $text""".trimIndent()
         modelTurn(prompt)?.take(512)?.let { reply ->
             val interpretation = ShotPlanner.parse(original,reply) ?: return@let
-            val explicit = ShotPlanner.parse(interpretation.shot,text)
-            edit = ShotPlanner.Edit(explicit?.shot ?: interpretation.shot, explicit?.region ?: interpretation.region)
+            val visual = interpretation.copy(shot = interpretation.shot.copy(medium = original.medium))
+            result = CapturePlanner.plan(original, text, pending, visual, first)
         }
     }
     if (session.revision != revision || session.state != stage) return
-    val result = edit
-    if (result == null) {
-        session.reply(text,"What should stay in frame? Try “waist up”, “full body” or “product photo”.")
-    } else {
-        session.changeSpec(result.shot)
-        result.region?.let(session::askForRegion)
-        session.reply(text, ShotPlanner.describe(session.spec))
-    }
+    if (result.shot != original) session.changeSpec(result.shot)
+    result.region?.let(session::askForRegion)
+    session.planQuestions(result.questions)
+    val question = result.questions.firstOrNull()?.prompt
+    if (question != null && result.questions == pending && original == result.shot && result.note.isEmpty()) return
+    session.reply(text,listOfNotNull(result.note.takeIf { it.isNotBlank() },question ?: ShotPlanner.describe(session.spec)).joinToString(" "))
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ShotChat(session: SessionController, controls: CameraControls, submit: (String) -> Unit) {
-    Disclosure("Plan my shot",session.plannerOpen,{ session.plannerOpen = !session.plannerOpen }) {
+    Disclosure("Plan my shot",session.plannerOpen,{ session.showPlanner(!session.plannerOpen) }) {
+        val focus = LocalFocusManager.current
         var draft by remember { mutableStateOf("") }
-        session.conversation.takeLast(2).forEach { (request,reply) -> Caption(request); Text(reply) }
-        OutlinedTextField(draft, { draft = it.take(512) }, Modifier.fillMaxWidth(),
-            label = { Text("What are you shooting?") }, placeholder = { Text("A warm, waist-up portrait. My hands can leave the frame.") })
-        if (session.conversation.isEmpty()) {
-            val examples = if (session.spec.isPhoto) listOf("Warm travel portrait","Product photo") else listOf("Waist-up reel","Full body dance video")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                examples.forEach { example -> OutlineButton(example,{ submit(example) }, compact=true) }
+        val question = session.questions.firstOrNull()
+        val last = session.conversation.lastOrNull()
+        fun send(answer: String) {
+            focus.clearFocus()
+            draft = ""
+            submit(answer)
+        }
+        if (question != null) {
+            val response = last?.second?.takeIf { it.endsWith(question.prompt) } ?: question.prompt
+            Text(response,style = MaterialTheme.typography.titleMedium,color = Tokens.fg)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                question.choices.forEach { choice -> OutlineButton(choice,{ send(choice) },compact=true) }
+                GhostButton("Skip",{ session.planQuestions(session.questions.drop(1)) })
+            }
+        } else {
+            if (last != null) Caption("Last edit · ${last.first}")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val shot = session.spec
+                val timing = PlanQuestion.timing(shot)
+                OutlineButton("Guide me",{ session.planQuestions(listOf(PlanQuestion.framing(shot)) + timing) }, compact=true)
+                timing.forEach { q ->
+                    val label = when (q) {
+                        PlanQuestion.START -> "When to start"
+                        PlanQuestion.STOP -> "When to stop"
+                        else -> "When to shoot"
+                    }
+                    OutlineButton(label,{ session.planQuestions(listOf(q)) },compact=true)
+                }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(draft, { draft = it.take(512) }, Modifier.fillMaxWidth(),
+            label = { Text(if (question == null) "What are you shooting?" else "Or answer in your own words") },
+            placeholder = { Text(if (session.spec.isPhoto) "Three warm portraits after five seconds" else "Film my footwork for 30 seconds") },
+            colors = fieldColors(), maxLines = 3)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlineButton(if (controls.listening) "Finish speaking" else "Speak", { controls.dictate?.invoke() }, compact=true)
-            OutlineButton("Apply", { submit(draft); draft = "" }, enabled = draft.isNotBlank(), compact = true)
-        }
-        if (session.conversation.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlineButton("Apply", { send(draft) }, enabled = draft.isNotBlank(), compact = true)
             if (session.canUndo) GhostButton("Undo",session::undoEdit)
-            if (session.conversation.isNotEmpty()) GhostButton("Reset",session::resetPlan)
+            if (last != null) GhostButton("Reset",session::resetPlan)
         }
     }
 }

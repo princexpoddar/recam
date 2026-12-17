@@ -21,7 +21,21 @@ object ShotPlanner {
         s.allowedCrop.takeIf { it.isNotEmpty() }?.joinToString(postfix = " may leave the frame"),
         if (s.tracksObject) s.productView else null, if (s.lockZoom) "Zoom locked" else null, poses.entries.find { it.value == s.style }?.key,
         if (s.isPhoto) s.look else null, if (s.isPhoto && s.count > 1) "${s.count} photos" else null,
-        if (s.trigger != Trigger.MANUAL && s.isPhoto) s.trigger.name.lowercase().replace('_',' ') else null,
+        if (s.isPhoto) when (s.trigger) {
+            Trigger.MANUAL -> null
+            Trigger.TIMER -> "${s.delaySeconds}s timer"
+            Trigger.WHEN_READY -> "When steady"
+        } else when (s.videoStart) {
+            VideoStart.MANUAL -> null
+            VideoStart.TIMER -> "Start in ${s.delaySeconds}s"
+            VideoStart.FRAMED -> "Start when framed"
+            VideoStart.THUMB -> "Start on thumbs-up"
+        },
+        if (s.isPhoto) null else when (s.videoStop) {
+            VideoStop.MANUAL -> "Stop with button"
+            VideoStop.TIMED -> "Stop after ${s.stopAfterSeconds}s"
+            VideoStop.PALM -> "Hold palm 3s to stop"
+        },
         s.keepClear.keys.takeIf { it.isNotEmpty() }?.joinToString(prefix="Keep clear: ")).joinToString(" · ")
 
     data class Edit(val shot: ShotSpec, val region: String? = null)
@@ -31,17 +45,19 @@ object ShotPlanner {
         val profile = when {
             has("product","watch","bottle","catalog","catalogue","वस्तु","उत्पाद","घड़ी") -> Profile.PRODUCT
             has("travel","landmark","waterfall","trip","यात्रा","झरना") -> Profile.TRAVEL
-            has("dance","audition","jump","डांस","नृत्य") -> Profile.DANCE
-            has("talk","interview","vlog","talking head","इंटरव्यू") -> Profile.TALK
+            has("dance","dancing","audition","jump","footwork","practice","workout","डांस","नृत्य") -> Profile.DANCE
+            has("talk","interview","vlog","talking head","selfie","headshot","portraits","selfies","इंटरव्यू") -> Profile.TALK
             has("cooking","recipe","खाना") -> Profile.COOKING
             has("sign language","सांकेतिक") -> Profile.SIGN
+            original.tracksObject && has("full body","waist up","hands only","face only","feet only") -> Profile.TALK
             else -> original.profile
         }
         var s = if (profile != original.profile) scene(original, profile) else original
         val request = SetupRequest.parse(text)
         val affirmative = text.replace(Regex("""(?:not (?:a |an )?|no |don't (?:take |shoot )?)(?:photos?|videos?|pictures?)\b"""), "")
-        val video = affirmative.contains(Regex("""\bvideo\b|वीडियो""")) || has("film","recording","reel")
-        val photo = Regex("""\b(?:photos?|pictures?|selfie)\b|फोटो|फ़ोटो|तस्वीर""").containsMatchIn(affirmative)
+        val photo = Regex("""\b(?:photos?|pictures?|selfies?|headshots?|portraits)\b|फोटो|फ़ोटो|तस्वीर""").containsMatchIn(affirmative)
+        val video = affirmative.contains(Regex("""\b(?:videos?|film|filming|record|reel|clip)\b|वीडियो""")) ||
+            (!photo && has("recording"))
         s = s.copy(medium = when { video && !photo -> Medium.VIDEO; photo && !video -> Medium.PHOTO; else -> s.medium },
             fixedOrientation = s.fixedOrientation || has("portrait","vertical","landscape","horizontal","वर्टिकल","लैंडस्केप"),
             landscape = when { has("vertical","portrait","वर्टिकल") -> false; has("horizontal","landscape","लैंडस्केप") -> true; else -> s.landscape })
@@ -71,7 +87,7 @@ object ShotPlanner {
             else -> looks.firstOrNull { has(it.lowercase()) }
         }
         val pose = poses.entries.firstOrNull { has(it.key.lowercase().replace('-',' ')) }?.value
-        val count = Regex("""\b([1-8]|one|two|three|four|five|six|seven|eight)\s+(?:photos|pictures|shots)\b""").find(text)?.groupValues?.get(1)
+        val count = Regex("""\b([1-8]|one|two|three|four|five|six|seven|eight)\s+(?:(?:warm|bright|cool|vivid|product|travel|portrait|natural|original|landscape|vertical|horizontal|matte|mono)\s+){0,4}(?:photos|pictures|shots|portraits|selfies)\b""").find(text)?.groupValues?.get(1)
         val n = count?.toIntOrNull() ?: listOf("one","two","three","four","five","six","seven","eight").indexOf(count)+1
         s = s.copy(mustVisible = required, allowedCrop = when { feetMayLeave -> (crop+"feet").distinct(); scope=="full_body" || has("keep my feet","show my feet") -> crop-"feet"; else -> crop }, look = look ?: s.look,
             style = pose ?: if (request.cinematic) "cinematic" else s.style,
@@ -82,9 +98,9 @@ object ShotPlanner {
             lockZoom = when { has("unlock zoom","auto zoom") -> false; has("lock zoom","lock the zoom","fixed framing","keep this framing","fixed zoom","don't zoom","no zoom","ज़ूम लॉक") -> true; else -> s.lockZoom },
             count = when { n > 0 -> n; has("छह","छः") -> 6; has("तीन") -> 3; has("दो") -> 2; else -> s.count },
             preset = when { has("competition rules","dance competition") -> "dance_competition"; scope != null || allowHands || feetMayLeave -> null; else -> s.preset },
-            trigger = when { has("timer","after three seconds","टाइमर") -> Trigger.TIMER; has("when ready","automatically","अपने आप") -> Trigger.WHEN_READY; has("manual","manually") -> Trigger.MANUAL; else -> s.trigger },
+            trigger = if (!s.isPhoto) s.trigger else when { has("timer","after three seconds","टाइमर") -> Trigger.TIMER; has("when ready","automatically","अपने आप") -> Trigger.WHEN_READY; has("manual","manually") -> Trigger.MANUAL; else -> s.trigger },
             guidance = when { has("quiet","silent","चुप") -> Guidance.QUIET; has("visual","on screen") -> Guidance.VISUAL; has("spoken","voice guidance","बोलकर") -> Guidance.SPOKEN; else -> s.guidance })
-        val recognized = s != original || scope != null || allowHands || protectHands || look != null || pose != null || photo || video || request.label != null
+        val recognized = s != original || has("whole item","detail","product","flat lay","practice","dance","workout","talk","travel","cooking","vlog") || scope != null || allowHands || protectHands || look != null || pose != null || photo || video || request.label != null
         return if (recognized) Edit(s.copy(customReview=true), request.label) else null
     }
 }

@@ -28,7 +28,7 @@ Solake checks the **widest move** while there’s still time to change the shot.
 ## Try it on a phone
 
 1. Open the camera and choose **Photo** or **Video**. Tap the shutter once the preview is ready.
-2. Open **Plan my shot** to type or speak a brief. Try “A vertical waist-up dance video. My hands can leave the frame.” Follow up with “Lock zoom” or change individual choices under **Shot options**.
+2. Open **Plan my shot**. Try “Film my footwork. Start in five seconds and record for thirty seconds.” Or tap **Guide me** to choose framing, start and stop one at a time. Tap **Skip** to keep a setting.
 3. For a tabletop photo, try “Three photos of my watch with no filter.” Tap the watch in the preview to track it. Pick a timer or **When ready** under **Shot options** for hands-free capture.
 4. For a moving shot, **Rehearse** checks your widest move before recording. You can also record immediately. Use **Guidance** to choose visual, spoken or quiet directions.
 5. Review clips in **Moments to check**. Photos appear in **Photo studio**. A requested filter saves an edited copy alongside the original.
@@ -52,6 +52,11 @@ The Compose screenshot tests use a simulated camera preview and sample review da
 | Travel | Keep a landmark visible. Mark its opposite corners in the preview when prompted. |
 | Cooking | Keep working hands in view above the counter. |
 | Product | Tap a tabletop or handheld item to track its position, focus and judge sharpness. Compare burst photos by detail and exposure. |
+
+Planning never starts the camera recording. If you ask for an ending Solake can’t detect, like the end of a song, it keeps your framing and offers stop options.
+
+- **Start** by tapping, after a countdown, once the subject stays in frame, or with a held thumbs-up. Arm the last two from the preview. You can record immediately or go back.
+- **Stop** by tapping or pressing a volume button. A timed stop counts recorded video, excluding the start delay. Palm stop is off by default. If enabled, hold the same open palm for three seconds. Lower it during the countdown to keep filming.
 
 The shot planner understands common English and Hindi requests offline. With the optional local director model installed, it can also interpret broader descriptions.
 

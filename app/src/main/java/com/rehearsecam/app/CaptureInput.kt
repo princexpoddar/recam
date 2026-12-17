@@ -33,9 +33,19 @@ internal fun dispatch(command: Command, session: SessionController, controls: Ca
     val device = controls.camera ?: return
     when (command) {
         Command.Start -> if (session.spec.isPhoto) {
-            if (session.state == SETUP || session.state == ARMED) dispatch(Command.Photos(session.spec.count),session,controls,scope)
-        } else if (session.recordAnyway() || session.armDirect()) controls.start(session)
+            val shoot = { dispatch(Command.Photos(session.spec.count),session,controls,scope) }
+            if (session.state == ARMED) shoot()
+            else if (session.state == SETUP) {
+                session.showPlanner(false)
+                when (session.spec.trigger) {
+                    Trigger.MANUAL -> shoot()
+                    Trigger.TIMER -> controls.photoTimer(session.spec.delaySeconds, shoot)
+                    Trigger.WHEN_READY -> session.armDirect()
+                }
+            }
+        } else controls.beginVideo(session, fromVoice = true)
         Command.Stop -> if (session.state == CAPTURE) controls.stop()
+            else if (session.state == ARMED) controls.cancelStart(session)
         Command.Again -> if (session.state == REVIEW) session.advance()
         Command.Rehearse -> if (session.state == SETUP && !session.spec.isPhoto && !session.spec.tracksObject) session.advance()
         Command.Check -> if (session.state == REHEARSAL) session.advance()
@@ -44,7 +54,7 @@ internal fun dispatch(command: Command, session: SessionController, controls: Ca
             session.changeSpec(session.spec.copy(lockZoom=true))
         }
         is Command.Photos -> if (session.state in listOf(SETUP,REHEARSAL,ARMED)) cameraAction(controls,scope) {
-            session.disarmPhoto()
+            if (session.spec.isPhoto) session.disarm()
             val count = session.capturePhotos(device, command.n.coerceIn(1,8))
             controls.message = if (count == 1) "Photo saved" else "Saved $count photos"
         }
@@ -126,8 +136,8 @@ internal fun InputPanel(controls: CameraControls, language: Lang, stage: Session
             voiceState == VoiceState.PREPARING -> "Preparing offline voice…"
             controls.listening -> "Listening. Release the button to finish."
             active && voiceState == VoiceState.LISTENING -> "Listening for commands. Say \"rehearse\", \"check\", \"start\" or \"take three photos\". " +
-                "Show an open palm or press a volume button to stop a take."
-            handsFree && stage == CAPTURE -> "Paused while recording. Show an open palm or press a volume button to stop."
+                "Press a volume button to stop a take."
+            handsFree && stage == CAPTURE -> "Paused while recording. Press a volume button to stop."
             else -> "Hold a volume or headset button to speak. Try \"rehearse\", \"start\" or \"take three photos\"."
         }, color = if (controls.listening || active) Tokens.brand else Tokens.mutedFg)
         if (!micGranted) OutlineButton("Allow microphone", { requestMic.launch(android.Manifest.permission.RECORD_AUDIO) }, compact = true)
