@@ -34,6 +34,8 @@ data class ProfileSpec(
     /** Speech is expected, so a silent microphone is a problem. */
     val speechExpected: Boolean,
     val meter: MeterTarget,
+    val tracksObject: Boolean = false,
+    val customShot: Boolean = false,
 )
 
 /** BlazePose index groups, each named after a body part a person can act on. */
@@ -67,6 +69,7 @@ object BodyParts {
     /** Names a ShotSpec.mustVisible entry may use (from the director's set_shot_spec tool). */
     val NAMED: Map<String, Set<Int>> = mapOf(
         "full_body" to FULL_BODY,
+        "torso" to HEAD + SHOULDERS + setOf(23, 24),
         "head_to_waist" to HEAD_TO_WAIST,
         "face" to FACE,
         "head" to HEAD,
@@ -122,6 +125,10 @@ object Profiles {
         val base = of(spec.profile)
         val named = spec.mustVisible.mapNotNull { BodyParts.NAMED[it.lowercase()] }
         val required = if (named.isEmpty()) base.required else named.flatten().toSet()
-        return base.copy(required = required, landscape = spec.landscape)
+        val allowed = spec.allowedCrop.flatMap { BodyParts.NAMED[it].orEmpty() }.toSet()
+        return base.copy(required = if (spec.tracksObject) emptySet() else required - allowed,
+            needsHandDetail = !spec.tracksObject && base.needsHandDetail && allowed.intersect(BodyParts.HANDS).isEmpty(),
+            landscape = spec.landscape, tracksObject = spec.tracksObject, customShot = spec.customReview,
+            meter = if (spec.tracksObject) MeterTarget.OBJECT else base.meter)
     }
 }

@@ -36,13 +36,13 @@ import kotlinx.coroutines.withContext
 
 /** After a photo: previews every look, picks one for the scene, checks the background and saves an edited copy. */
 @Composable
-internal fun PhotoStudio(uri: Uri, controls: CameraControls, language: Lang) {
+internal fun PhotoStudio(uri: Uri, controls: CameraControls, language: Lang, shot: com.rehearsecam.contracts.ShotSpec) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var failed by remember(uri) { mutableStateOf(false) }
     val analysis by produceState<PhotoAnalysis?>(null, uri) {
         value = withContext(Dispatchers.Default) {
-            try { com.rehearsecam.perception.analyzePhoto(context.applicationContext, uri) }
+            try { com.rehearsecam.perception.analyzePhoto(context.applicationContext, uri, !shot.tracksObject && shot.keepClear.isEmpty()) }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { failed = true; null }
         }
@@ -54,14 +54,15 @@ internal fun PhotoStudio(uri: Uri, controls: CameraControls, language: Lang) {
     val result = analysis
     LaunchedEffect(result) {
         val advice = result?.advice ?: return@LaunchedEffect
-        look = advice.look
+        look = PhotoLooks.all.find { it.name == shot.look } ?: if (shot.tracksObject) PhotoLooks.ORIGINAL else advice.look
         blur = advice.suggestBlur && result.blurredPreview != null
         // Advice is written in English, so it is spoken only in an English session.
-        if (language == Lang.EN) controls.say?.invoke(Utterance(listOfNotNull("Photo saved.", advice.background ?: advice.lookReason)
+        if (language == Lang.EN && !shot.tracksObject) controls.say?.invoke(Utterance(listOfNotNull("Photo saved.", advice.background ?: advice.lookReason)
             .joinToString(" "), Priority.INFO, "PHOTO_ADVICE"))
     }
     GlassCard(spacing = 12.dp) {
-        SectionHeader("Photo studio", result?.advice?.look?.name?.let { "Suggested: $it" })
+        val suggestion = if (shot.tracksObject) PhotoLooks.ORIGINAL else result?.advice?.look
+        SectionHeader("Photo studio", suggestion?.name?.let { "Suggested: $it" })
         if (result == null) {
             Caption(if (failed) "Couldn't analyse this photo." else "Checking light, colour and background…")
             return@GlassCard
@@ -72,7 +73,7 @@ internal fun PhotoStudio(uri: Uri, controls: CameraControls, language: Lang) {
         Image(base.asImageBitmap(), "Edited photo preview",
             Modifier.fillMaxWidth().aspectRatio(ratio.coerceIn(.5f, 2f)).clip(RoundedCornerShape(Tokens.radiusLg)),
             contentScale = ContentScale.Fit, colorFilter = ColorFilter.colorMatrix(ColorMatrix(chosen.matrix)))
-        Caption(result.advice.lookReason, color = Tokens.fg)
+        Caption(if (shot.tracksObject) "Original preserves the product colours." else if (shot.look == chosen.name) "Your selected look" else result.advice.lookReason, color = Tokens.fg)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PhotoLooks.all.forEach { option ->
                 val selected = option === chosen
@@ -82,7 +83,7 @@ internal fun PhotoStudio(uri: Uri, controls: CameraControls, language: Lang) {
                         Modifier.size(64.dp).clip(RoundedCornerShape(Tokens.radiusLg))
                             .border(BorderStroke(2.dp, if (selected) Tokens.brand else Color.Transparent), RoundedCornerShape(Tokens.radiusLg)),
                         contentScale = ContentScale.Crop, colorFilter = ColorFilter.colorMatrix(ColorMatrix(option.matrix)))
-                    Text(if (option === result.advice.look) "${option.name} ★" else option.name,
+                    Text(if (option === suggestion) "${option.name} ★" else option.name,
                         style = MaterialTheme.typography.labelSmall, color = if (selected) Tokens.brand else Tokens.mutedFg)
                 }
             }

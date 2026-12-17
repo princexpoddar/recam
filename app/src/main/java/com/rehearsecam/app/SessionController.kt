@@ -116,12 +116,51 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
     private var reviewedFrames: List<FrameObs> = emptyList()
     var regionToMark by mutableStateOf<String?>(null)
         private set
+    var plannerOpen by mutableStateOf(false)
+    var conversation by mutableStateOf(emptyList<Pair<String,String>>())
+        private set
+    var canUndo by mutableStateOf(false)
+        private set
+    var revision by mutableLongStateOf(0)
+        private set
+    private var previousSpec: ShotSpec? = null
+    fun reply(text: String, response: String) {
+        conversation = (conversation + (text to response)).takeLast(6)
+    }
+    fun undoEdit() {
+        val previous = previousSpec ?: return
+        changeSpec(previous)
+        previousSpec = null
+        canUndo = false
+        regionToMark = null
+        reply("Undo", com.rehearsecam.director.ShotPlanner.describe(spec))
+    }
+    fun openCamera() { if (state == IDLE) state = SETUP }
+    fun resetPlan() {
+        val medium = spec.medium
+        changeSpec(defaultSpec(profile).copy(medium=medium))
+        reply("Reset",com.rehearsecam.director.ShotPlanner.describe(spec))
+    }
+    fun checks() { if (state == SETUP) { plannerOpen = false; state = PREFLIGHT } }
+    fun armDirect(): Boolean {
+        plannerOpen = false
+        if (state !in listOf(SETUP, REHEARSAL)) return state == ARMED
+        startArchive()
+        regionToMark = null
+        plan = null
+        prompt = ""
+        frames.clear()
+        state = ARMED
+        return true
+    }
+    fun disarmPhoto() { if (state == ARMED && spec.isPhoto) { state = SETUP; prompt = "" } }
     fun askForRegion(label: String) {
         if (state == SETUP) regionToMark = label
     }
     fun markRegion(box: NormRect) {
         val label = regionToMark ?: return
-        if (state == SETUP) changeSpec(spec.copy(keepClear=spec.keepClear + (label to box)))
+        if (state == SETUP) changeSpec(if (label == "product" && spec.tracksObject) spec.copy(objectRegion=box)
+            else spec.copy(keepClear=spec.keepClear + (label to box)))
         regionToMark = null
     }
     fun cancelRegion() { regionToMark = null }
@@ -134,19 +173,62 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
     /** The photo the studio card suggests looks and background fixes for: the best of the last burst. */
     var studioPhoto by mutableStateOf<android.net.Uri?>(null)
         private set
+    var studioSpec by mutableStateOf(spec)
+        private set
     suspend fun capturePhotos(camera: com.rehearsecam.camera.DeviceCamera, count: Int): Int {
         val sessionId = id
         val zoom = camera.zoom
         val front = latest?.frontCamera == true
-        val photos = camera.burst(count) { uri, mode, ratio -> archive?.submit { photo(uri,mode,ratio) } }
+        val shot = spec
+        startArchive()
+        val productRegion = latest?.objectBox ?: shot.objectRegion
+        bestPhotos = emptyList()
+        val saved = mutableListOf<android.net.Uri>()
+        val photos = try {
+            camera.burst(count) { uri, mode, ratio ->
+                saved += uri
+                archive?.submit { photo(uri,mode,ratio) }
+            }
+        } catch (c: kotlinx.coroutines.CancellationException) { throw c }
+        catch (error: Exception) {
+            if (saved.isEmpty()) throw error
+            archive?.submit { saved.forEach { labelPhoto(it,"Saved before capture stopped") } }
+            studioPhoto = saved.last()
+            studioSpec = shot
+            throw IllegalStateException("Saved ${saved.size} of $count photos. ${error.message.orEmpty()}",error)
+        }
+        if (id == sessionId) { studioSpec = shot; studioPhoto = photos.singleOrNull() }
+        if (photos.size == 1) archive?.submit { labelPhoto(photos.first(),"Single photo") }
         if (photos.size > 1) {
-            val observations = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                com.rehearsecam.perception.measurePhotos(camera.applicationContext,photos,zoom,front)
+            val observations = try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    com.rehearsecam.perception.measurePhotos(camera.applicationContext,photos,zoom,front,shot.tracksObject,productRegion)
+                }
+            } catch (c: kotlinx.coroutines.CancellationException) { throw c }
+            catch (error: Exception) {
+                if (id == sessionId) studioPhoto = photos.firstOrNull()
+                archive?.submit { photos.forEach { labelPhoto(it,"Original photo") } }
+                throw IllegalStateException("Saved ${photos.size} photos. Couldn't rank this burst.",error)
             }
             if (id == sessionId) {
                 bestPhotos = engine.rankBurst(observations).map { photos[it.index] to it }
+                studioPhoto = bestPhotos.firstOrNull()?.first
                 val ranked = bestPhotos
                 archive?.submit { ranked.forEach { (uri, rank) -> rankPhoto(uri, rank) } }
+            }
+        }
+        val selectedLook = com.rehearsecam.perception.PhotoLooks.all.find {
+            it.name == shot.look && it != com.rehearsecam.perception.PhotoLooks.ORIGINAL
+        }
+        if (selectedLook != null) {
+            for (uri in photos) {
+                val edited = try {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        com.rehearsecam.perception.saveEditedPhoto(camera.applicationContext,uri,selectedLook,false)
+                    }
+                } catch (c: kotlinx.coroutines.CancellationException) { throw c }
+                catch (error: Exception) { throw IllegalStateException("Original photos saved. Couldn't save the ${selectedLook.name} copy.",error) }
+                archive?.submit { photo(edited,CaptureMode.NONE,zoom); labelPhoto(edited,selectedLook.name) }
             }
         }
         if (id == sessionId) studioPhoto = (if (photos.size > 1) bestPhotos.firstOrNull()?.first else null) ?: photos.lastOrNull()
@@ -159,9 +241,16 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         return if (firstCaptureOffsetNs > 0) listOf(first.copy(tNanos = first.tNanos-firstCaptureOffsetNs)) + keys else keys
     }
     private fun defaultSpec(p: Profile) = ShotSpec(p, emptyList(), emptyMap(), p == Profile.DANCE,
-        silentDuringTake = p == Profile.DANCE, levelMode = LevelMode.RELAXED)
+        silentDuringTake = p == Profile.DANCE, levelMode = LevelMode.RELAXED,
+        medium = if (p in listOf(Profile.TRAVEL,Profile.PRODUCT)) Medium.PHOTO else Medium.VIDEO,
+        subject = if (p == Profile.PRODUCT) Subject.OBJECT else Subject.PERSON, guidance = Guidance.VISUAL, customReview = true)
     fun changeSpec(value: ShotSpec) {
         if (state !in listOf(IDLE, PREFLIGHT, SETUP)) return
+        previousSpec = spec
+        canUndo = true
+        revision++
+        prompt = ""
+        regionToMark = null
         spec = value.copy(levelMode = spec.levelMode)
         profile = value.profile
         device?.let { configure(it, true) }
@@ -178,13 +267,25 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
     fun parse(text: String) = engine.parseCommand(text)
     fun rankTakes(takes: List<TakeReport>) = engine.rankTakes(takes)
 
+    private var archiveStarted = false
+    private fun startArchive() {
+        val caps = device ?: return
+        if (!archiveStarted) {
+            archiveStarted = true
+            persistConfiguration(caps)
+        }
+    }
+    private fun persistConfiguration(caps: DeviceProfile) {
+        val sessionId = id
+        val shot = spec
+        archive?.submit { open(sessionId, shot, caps) }
+    }
+
     fun configure(device: DeviceProfile, force: Boolean = false) {
         if (!force && this.device == device) return
         this.device = device
         engine.configure(spec, device, language)
-        val sessionId = id
-        val configuredSpec = spec
-        archive?.submit { open(sessionId, configuredSpec, device) }
+        if (archiveStarted) persistConfiguration(device)
     }
 
     fun observe(frame: FrameObs) {
@@ -193,7 +294,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         latest = frame
         val result = engine.onFrame(frame, state)
         decision = result
-        if (decisionPromptCode == "TILT" && result.findings.none { it.code == "TILT" }) prompt = ""
+        if (decisionPromptCode != null && result.findings.none { it.code == decisionPromptCode }) { prompt = ""; decisionPromptCode = null }
         result.utterances.firstOrNull()?.let { prompt = it.text; decisionPromptCode = it.findingCode }
         val captureNs = if (state == CAPTURE) {
             if (firstCaptureSensorNs == null) {
@@ -202,7 +303,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
             }
             firstCaptureOffsetNs + frame.tNanos - requireNotNull(firstCaptureSensorNs)
         } else null
-        archive?.submit { frame(frame, result, captureNs) }
+        if (archiveStarted) archive?.submit { frame(frame, result, captureNs) }
         if (state == REHEARSAL || state == CAPTURE) frames.add(frame)
     }
 
@@ -216,7 +317,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         state = when (state) {
             IDLE -> PREFLIGHT
             PREFLIGHT -> SETUP
-            SETUP -> { plan = null; regionToMark = null; failedChecks = 0; unverifiedTake = false; REHEARSAL }
+            SETUP -> { startArchive(); plannerOpen = false; plan = null; regionToMark = null; failedChecks = 0; unverifiedTake = false; REHEARSAL }
             REHEARSAL -> {
                 val previous = plan
                 if (previous != null && (System.nanoTime()-lastFrameArrivalNs > 750_000_000L || !hasVerificationWindow(frames))) {
@@ -347,6 +448,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
     companion object { const val RECORD_ANYWAY_AFTER = 2 }
 
     fun finish() {
+        archiveStarted = false
         archive?.submit { finish() }
         id = java.util.UUID.randomUUID().toString()
         openedAtNs = System.nanoTime()
@@ -361,6 +463,12 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         failedChecks = 0
         unverifiedTake = false
         state = IDLE
+        revision++
+        plannerOpen = false
+        previousSpec = null
+        canUndo = false
+        conversation = emptyList()
+        spec = defaultSpec(profile).copy(levelMode=spec.levelMode)
         frames.clear()
         report = null
         decision = null

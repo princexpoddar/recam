@@ -28,6 +28,7 @@ class BurstRanker(
             req.count { i -> pose[i].let { it.visibility >= 0.5f && it.x in 0f..1f && it.y in 0f..1f } } / req.size.toFloat()
         val face = obs.face
         val eyes = when {
+            spec.customShot && spec.required.none { it in 0..10 } -> 1f
             face == null -> 0f
             face.leftEyeOpen == null || face.rightEyeOpen == null -> 0.5f
             else -> minOf(face.leftEyeOpen!!, face.rightEyeOpen!!).coerceIn(0f, 1f)
@@ -40,6 +41,7 @@ class BurstRanker(
 
     fun rank(frames: List<BurstFrame>, top: Int = 3): List<RankedPhoto> {
         if (frames.isEmpty()) return emptyList()
+        if (spec.tracksObject) return rankProducts(frames, top)
         val maxSharp = frames.maxOf { it.obs.sharpness }
         val scored = frames.map { it to quality(it.obs, maxSharp) }
         // A term earns a superlative ("sharpest") only when one frame is strictly best at it.
@@ -50,6 +52,20 @@ class BurstRanker(
         return scored.sortedWith(compareByDescending<Pair<BurstFrame, PhotoQuality>> { it.second.q }.thenBy { it.first.index })
             .take(top)
             .map { (f, q) -> RankedPhoto(f.index, q.q, reason(q) { t -> uniqueBest[t] == f.index }) }
+    }
+
+    private fun rankProducts(frames: List<BurstFrame>, top: Int): List<RankedPhoto> {
+        val sharpest = frames.maxOf { it.obs.sharpness }.coerceAtLeast(1f)
+        return frames.map { frame ->
+            val obs = frame.obs
+            val detail = (obs.sharpness / sharpest).coerceIn(0f, 1f)
+            val level = obs.objectLuma ?: obs.luma.global
+            val light = (1f - 2 * abs(level - .5f) - obs.luma.clippedHigh).coerceIn(0f, 1f)
+            val score = .65f * detail + .35f * light
+            val reason = if (lang == Lang.HI) "वस्तु की स्पष्टता और रोशनी" else
+                if (detail >= .9f) "Clear product detail" else "Product detail and exposure"
+            RankedPhoto(frame.index, score, reason)
+        }.sortedByDescending { it.score }.take(top)
     }
 
     /** [good]: at least this to be named a strength; [bad]: below this it is the weakness. */
@@ -64,7 +80,7 @@ class BurstRanker(
 
     /** Up to two strengths (by weighted value), then the largest weighted weakness, if any. */
     private fun reason(q: PhotoQuality, isUniqueBest: (Term) -> Boolean): String {
-        val strengths = Term.entries.filter { q.of(it) >= it.good }.sortedByDescending { it.weight * q.of(it) }.take(2)
+        val strengths = Term.entries.filter { q.of(it) >= it.good && (it != Term.EYES || !spec.customShot || spec.required.any { index -> index in 0..10 }) }.sortedByDescending { it.weight * q.of(it) }.take(2)
         val weakness = Term.entries.filter { q.of(it) < it.bad }.maxByOrNull { it.weight * (1f - q.of(it)) }
         val good = strengths.map { t -> good(t, superlative = isUniqueBest(t)) }
         val text = when {
@@ -79,14 +95,14 @@ class BurstRanker(
 
     private fun good(t: Term, superlative: Boolean): String = when (lang) {
         Lang.EN -> when (t) {
-            Term.COMPLETE -> "whole body in frame"
+            Term.COMPLETE -> if (spec.customShot && spec.required.size < 33) "requested framing" else "whole body in frame"
             Term.EYES -> "eyes open"
             Term.SHARP -> if (superlative) "sharpest of the burst" else "sharp"
             Term.COMP -> if (superlative) "best composed" else "well composed"
             Term.EXPOSURE -> "well exposed"
         }
         Lang.HI -> when (t) {
-            Term.COMPLETE -> "पूरा शरीर फ़्रेम में"
+            Term.COMPLETE -> if (spec.customShot && spec.required.size < 33) "चुना हुआ हिस्सा फ़्रेम में" else "पूरा शरीर फ़्रेम में"
             Term.EYES -> "आँखें खुली"
             Term.SHARP -> if (superlative) "सबसे साफ़" else "साफ़"
             Term.COMP -> if (superlative) "सबसे अच्छी फ़्रेमिंग" else "अच्छी फ़्रेमिंग"

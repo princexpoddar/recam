@@ -58,8 +58,9 @@ class ModePolicy(
     /** A travel shot with a landmark to keep clear is not a portrait: no background blur. */
     hasKeepClear: Boolean = false,
     private val th: ModeThresholds = ModeThresholds(),
+    private val objectOnly: Boolean = false,
 ) {
-    private val bokehEligible = profile == Profile.PRODUCT || (profile == Profile.TRAVEL && !hasKeepClear)
+    private val bokehEligible = !objectOnly && (profile == Profile.PRODUCT || (profile == Profile.TRAVEL && !hasKeepClear))
     private val holdNs = th.holdMs * 1_000_000L
     private val darkStill = Persistence(holdNs)
     private val bright = Persistence(holdNs)
@@ -101,7 +102,7 @@ class ModePolicy(
     fun update(obs: FrameObs, state: SessionState): Result {
         val t = obs.tNanos
         updateSpeed(obs)
-        val still = obs.pose != null && speed < th.stillSpeed
+        val still = if (objectOnly) obs.objectBox != null && !obs.imu.shock && obs.imu.gyroMag < th.staticGyro else obs.pose != null && speed < th.stillSpeed
         val l = obs.luma
 
         // Latches with hysteresis: enter and leave only after the condition has held for holdMs.
@@ -164,7 +165,7 @@ class ModePolicy(
 
     /** HDR fallback: meter on the face once, and advise turning (the BACKLIT wording). */
     private fun hdrFallback(obs: FrameObs, severity: Priority, camera: MutableList<CameraCommand>): Finding {
-        val face = obs.face?.box
+        val face = if (objectOnly) obs.objectBox else obs.face?.box
         if (!hdrMetered && face != null) { camera += CameraCommand.MeterOn(face); hdrMetered = true }
         return Finding(FindingCodes.BACKLIT, severity, mapOf("reason" to "high_contrast"))
     }
@@ -184,6 +185,7 @@ class ModePolicy(
     }
 
     private fun subjectHeight(obs: FrameObs): Float? {
+        if (objectOnly) return obs.objectBox?.height
         if (profile == Profile.PRODUCT) obs.subjectMask?.let { return it.height }
         val pts = obs.pose?.filter { it.visibility >= 0.5f } ?: return null
         return boundingBox(pts)?.height

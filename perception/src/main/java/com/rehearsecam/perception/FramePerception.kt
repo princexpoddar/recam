@@ -20,6 +20,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 /** analyze and close run on the camera's single analysis thread, as required by the GPU delegate. */
 class FramePerception(private val context: Context) : AutoCloseable {
     @Volatile var state = SessionState.IDLE
+    @Volatile var objectRegion: NormRect? = null
+    @Volatile var objectOnly = false
+    private val productTracker = ProductTracker()
     @Volatile var profile = Profile.DANCE
     @Volatile var thermal = ThermalPolicy.FULL
     @Volatile var preparingVoice = false
@@ -79,7 +82,7 @@ class FramePerception(private val context: Context) : AutoCloseable {
         lastAnalysis = time
         // Preflight uses exposure, sharpness and motion. Let speech finish its cold start
         // before loading the pose, hand, face and segmentation networks alongside it.
-        if (stage == SessionState.PREFLIGHT && preparingVoice) {
+        if (stage in listOf(SessionState.SETUP, SessionState.PREFLIGHT) && preparingVoice) {
             val q = quality(image, null, null)
             contrast = q.contrast
             val frame = FrameObs(image.imageInfo.timestamp, zoom, front, null, null, emptyList(), null,
@@ -95,13 +98,17 @@ class FramePerception(private val context: Context) : AutoCloseable {
         val runHand = !schedule.poseOnly && due(lastHand, if (rehearsal && profile == Profile.SIGN) 15 else 5)
         val runFace = !schedule.poseOnly && due(lastFace, if (capture) 5 else if (rehearsal) 15 else 7)
         if (!runPose && !runHand && !runFace) return
+        if (objectOnly && lastPose >= 0 && time - lastPose < 90) return
+        if (objectOnly) lastPose = time
         val raw = image.toBitmap()
         val crop = image.cropRect
         val matrix = Matrix().apply { postRotate(image.imageInfo.rotationDegrees.toFloat()) }
         val upright = Bitmap.createBitmap(raw, crop.left, crop.top, crop.width(), crop.height(), matrix, false)
         val mp = BitmapImageBuilder(upright).build()
         try {
-            if (runPose) {
+            val product = productTracker.update(upright, objectRegion)
+            if (objectOnly) { pose = null; world = null; face = null; hands = emptyList(); additionalPoses = emptyList(); additionalWorlds = emptyList() }
+            if (runPose && !objectOnly) {
                 val result = (if (logSecondPerson) duetTask else poseTask).value.detectForVideo(mp,time)
                 additionalPoses = result.landmarks().drop(1).map { points -> points.map(::landmark) }
                 additionalWorlds = result.worldLandmarks().drop(1).map { points ->
@@ -111,7 +118,7 @@ class FramePerception(private val context: Context) : AutoCloseable {
                 world = result.worldLandmarks().firstOrNull()?.map { Lm(it.x(), it.y(), it.z(), it.visibility().orElse(1f)) }
                 lastPose = time
             }
-            if (runHand) {
+            if (runHand && !objectOnly) {
                 val result = handTask.value.recognizeForVideo(mp, time)
                 hands = result.landmarks().mapIndexed { index, points ->
                     val category = result.gestures().getOrNull(index)?.maxByOrNull { it.score() }
@@ -128,7 +135,7 @@ class FramePerception(private val context: Context) : AutoCloseable {
                 }
                 lastHand = time
             }
-            if (runFace) {
+            if (runFace && !objectOnly) {
                 val result = faceTask.value.detectForVideo(mp, time)
                 val blend = result.faceBlendshapes().orElse(emptyList()).firstOrNull().orEmpty()
                 fun openness(key: String) = blend.find { it.categoryName() == key }?.let { 1f - it.score() }
@@ -162,12 +169,12 @@ class FramePerception(private val context: Context) : AutoCloseable {
             val palms = if (profile == Profile.SIGN) hands.mapNotNull { hand ->
                 bounds(listOf(0,5,9,13,17).mapNotNull(hand.landmarks::getOrNull))
             } else emptyList()
-            val q = quality(image, face?.box, pose?.let(::bounds), palms)
+            val q = quality(image, product ?: face?.box, product ?: pose?.let(::bounds), palms)
             lowHandContrast = q.handContrast?.let { it < .08f } == true
             contrast = q.contrast
             val obs = FrameObs(image.imageInfo.timestamp, zoom, front, pose, world, hands, face,
                 q.luma, q.chroma, q.sharpness, imu.read(), audio?.latest, mask,
-                otherPoses = additionalPoses, otherPosesWorld = additionalWorlds)
+                otherPoses = additionalPoses, otherPosesWorld = additionalWorlds, objectBox = product, objectLuma = q.luma.face.takeIf { product != null })
             if (!updates.tryEmit(obs)) runBlocking { updates.emit(obs) }
         } finally {
             mp.close()

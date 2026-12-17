@@ -27,11 +27,11 @@ Solake checks the **widest move** while there’s still time to change the shot.
 
 ## Try it on a phone
 
-1. Choose **Dance** and tap **Prepare shot**. Place the phone in landscape. Relaxed allows ±8° of tilt. Strict allows ±2°.
-2. Continue to setup and tap **Rehearse**. Reach up and step sideways. Tap **Plan framing** or use the command “check”.
-3. Follow the cue, repeat the move in view for at least three continuous seconds, then tap **Verify new rehearsal**.
-4. Once ready, hold a thumbs-up to start. Dance mode silences spoken cues during the take. Show an open palm to stop.
-5. In **Moments to check**, tap a flagged time to jump to that part of the video. Compare takes or export a landscape or vertical cut.
+1. Open the camera and choose **Photo** or **Video**. Tap the shutter once the preview is ready.
+2. Open **Plan my shot** to type or speak a brief. Try “A vertical waist-up dance video. My hands can leave the frame.” Follow up with “Lock zoom” or change individual choices under **Shot options**.
+3. For a tabletop photo, try “Three photos of my watch with no filter.” Tap the watch in the preview to track it. Pick a timer or **When ready** under **Shot options** for hands-free capture.
+4. For a moving shot, **Rehearse** checks your widest move before recording. You can also record immediately. Use **Guidance** to choose visual, spoken or quiet directions.
+5. Review clips in **Moments to check**. Photos appear in **Photo studio**. A requested filter saves an edited copy alongside the original.
 
 <details open>
 <summary><strong>See the Android screens</strong></summary>
@@ -51,7 +51,9 @@ The Compose screenshot tests use a simulated camera preview and sample review da
 | Talk | Face, shoulders and microphone levels. Paste a script into the teleprompter. |
 | Travel | Keep a landmark visible. Mark its opposite corners in the preview when prompted. |
 | Cooking | Keep working hands in view above the counter. |
-| Product | Check focus and composition, then compare ranked photos from a burst. |
+| Product | Tap a tabletop or handheld item to track its position, focus and judge sharpness. Compare burst photos by detail and exposure. |
+
+The shot planner understands common English and Hindi requests offline. With the optional local director model installed, it can also interpret broader descriptions.
 
 English and Hindi speech recognition runs locally on Android 10 and newer using bundled Vosk models. Grant microphone access and wait for “Listening for commands” on first use. Commands also work as text or gestures.
 
@@ -103,7 +105,7 @@ On macOS or Linux, use `./gradlew :app:installDebug`. Grant camera access and en
 .\gradlew.bat :contracts:test :engine:api:test :engine:compose:test :engine:core:test :engine:framing:test :engine:grammar:test :engine:harness:test :engine:reframe:test :engine:rehearsal:test :engine:review:test testDebugUnitTest
 ```
 
-The JVM and Android debug unit suites cover 219 tests, including Compose screenshots. The [harness](engine/harness) provides 19 scripted scenarios. For a connected phone or emulator, use `.\gradlew.bat :app:connectedDebugAndroidTest`. The [capture test](app/src/androidTest/java/com/rehearsecam/app/DeviceCaptureTest.kt) injects a centred pose for verification and exercises recording, playback and both exports.
+The JVM and Android debug unit suites cover camera, speech and framing behavior, including Compose screenshots. The [harness](engine/harness) provides 19 scripted scenarios. For a connected phone or emulator, use `.\gradlew.bat :app:connectedDebugAndroidTest`. The [capture test](app/src/androidTest/java/com/rehearsecam/app/DeviceCaptureTest.kt) injects a centred pose for verification and exercises recording, playback and both exports.
 
 </details>
 

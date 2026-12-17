@@ -41,7 +41,8 @@ class SmartShutter(private val th: ShutterThresholds = ShutterThresholds()) {
     fun update(model: FrameModel, poseOk: Boolean? = null, auto: Boolean = true): Decision {
         val obs = model.obs
         val t = obs.tNanos
-        val speed = speed(model.pose, t)
+        val box = model.envelope
+        val speed = if (model.pose == null && box != null) boxSpeed(box,t,model.obs.imu.gyroMag) else speed(model.pose,t)
         prevPose = model.pose; prevT = t
         val failing = conditions(model, poseOk, speed)
 
@@ -60,13 +61,23 @@ class SmartShutter(private val th: ShutterThresholds = ShutterThresholds()) {
         return Decision(true, why)
     }
 
-    fun reset() { allSince = null; victorySince = null; lastFire = null; prevPose = null }
+    fun reset() { allSince = null; victorySince = null; lastFire = null; prevPose = null; previousBox = null }
+
+    private var previousBox: com.rehearsecam.contracts.NormRect? = null
+    private fun boxSpeed(box: com.rehearsecam.contracts.NormRect, t: Long, gyro: Float): Float? {
+        val previous = previousBox
+        previousBox = box
+        if (previous == null || t <= prevT) return null
+        val delta = maxOf(kotlin.math.abs(box.x0-previous.x0), kotlin.math.abs(box.y0-previous.y0),
+            kotlin.math.abs(box.x1-previous.x1), kotlin.math.abs(box.y1-previous.y1))
+        return maxOf(gyro, delta / ((t-prevT)/1e9f))
+    }
 
     private fun conditions(m: FrameModel, poseOk: Boolean?, speed: Float?): List<String> {
         val out = ArrayList<String>(5)
         if (poseOk == false) out += "pose"
         if (!m.subjectPresent || !m.requiredInSafe) out += "framing"
-        val face = m.obs.face
+        val face = m.obs.face.takeIf { m.obs.objectBox == null }
         val l = face?.leftEyeOpen
         val r = face?.rightEyeOpen
         if (l != null && r != null && minOf(l, r) < th.eyesOpen) out += "eyes"

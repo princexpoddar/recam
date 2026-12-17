@@ -13,6 +13,25 @@ class SessionControllerTest {
         if (session.state == REHEARSAL && session.plan != null) (0..30).forEach { session.observe(frame(it)) }
         session.advance()
     }
+    @Test fun chatKeepsExplicitChoicesAndDropsStaleModelReplies() = kotlinx.coroutines.runBlocking {
+        val session = SessionController(FakeEngine())
+        session.openCamera()
+        editShot("Warm product photo",session) { "A cool video" }
+        assertTrue(session.spec.isPhoto)
+        assertEquals("Warm",session.spec.look)
+        assertTrue(session.spec.tracksObject)
+        val earlier = session.spec
+        editShot("make it dramatic",session) {
+            session.changeSpec(session.spec.copy(lockZoom=true))
+            "full body dance video"
+        }
+        assertEquals(earlier.copy(lockZoom=true),session.spec)
+        assertEquals(1,session.conversation.size)
+        editShot("stop",session,null)
+        assertEquals(SETUP,session.state)
+        assertTrue(session.conversation.last().second.contains("What should stay"))
+    }
+
     @Test fun verificationRejectsOnePoseAndTrackingGaps() {
         assertFalse(hasVerificationWindow(listOf(frame(0))))
         assertFalse(hasVerificationWindow((0..30).filterNot { it in 10..20 }.map(::frame)))

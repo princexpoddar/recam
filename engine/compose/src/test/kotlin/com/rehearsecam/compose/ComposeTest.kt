@@ -37,6 +37,32 @@ class ComposeTest {
     private fun shot(p: Profile = Profile.TRAVEL, keep: Map<String, NormRect> = emptyMap()) = ShotSpec(p, emptyList(), keep, landscape = false)
     private fun scorer(p: Profile = Profile.TRAVEL, keep: Map<String, NormRect> = emptyMap()) = CompositionScorer(Profiles.forShot(shot(p, keep)), keep)
 
+    @Test fun intentionalHandCropKeepsFeetProtected() {
+        val shot = shot(Profile.DANCE).copy(mustVisible=listOf("full_body"),allowedCrop=listOf("hands"))
+        val spec = Profiles.forShot(shot)
+        val hands = com.rehearsecam.framing.BodyParts.HANDS
+        val foot = com.rehearsecam.framing.BodyParts.LEFT_FOOT
+        assertTrue(spec.required.intersect(hands).isEmpty())
+        assertTrue(spec.required.containsAll(foot))
+        val modeler = FrameModeler(spec)
+        val base = portrait()[30]
+        fun clipped(points: Set<Int>) = base.copy(pose=base.pose!!.mapIndexed { i,p -> if (i in points) p.copy(y=-.3f) else p })
+        assertTrue(modeler.update(clipped(hands)).requiredOut.isEmpty())
+        assertTrue(modeler.update(clipped(hands+foot)).requiredOut.any { it.index in foot })
+    }
+
+    @Test fun productShutterAcceptsTheTrackedObjectWithoutHumanLandmarks() {
+        val spec = shot(Profile.PRODUCT).copy(subject = com.rehearsecam.contracts.Subject.OBJECT)
+        val modeler = FrameModeler(Profiles.forShot(spec))
+        val pd = PhotoDirector(spec,device)
+        val box = NormRect(.3f,.25f,.7f,.75f)
+        val sequence = portrait().take(25).map { it.copy(pose=null, poseWorld=null,face=null,hands=emptyList(),
+            objectBox=box,sharpness=140f,imu=com.rehearsecam.contracts.ImuObs(0f,0f,0f,false)) }
+        assertTrue(sequence.any { pd.onFrame(modeler.update(it), SessionState.ARMED).fire })
+        assertFalse(modeler.update(sequence.last().copy(objectBox=null)).subjectPresent)
+        assertTrue(modeler.update(sequence.last()).requiredInSafe)
+    }
+
     // ---------------------------------------------------------------- Eq. 9 features
 
     @Test

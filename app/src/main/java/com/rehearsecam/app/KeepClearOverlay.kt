@@ -19,7 +19,16 @@ internal fun KeepClearOverlay(session: SessionController, mirrored: Boolean) {
     val label = session.regionToMark
     var first by remember(label,mirrored) { mutableStateOf<Offset?>(null) }
     fun x(value: Float) = if (mirrored) 1f-value else value
-    val taps = if (label == null) Modifier else Modifier.testTag("mark-region").pointerInput(label,mirrored) {
+    val taps = if (label == null && session.spec.tracksObject) Modifier.pointerInput(mirrored) {
+        detectTapGestures { pixel ->
+            val cx = x(pixel.x/size.width)
+            val cy = pixel.y/size.height
+            val left = (cx-.14f).coerceIn(0f,.72f)
+            val top = (cy-.14f).coerceIn(0f,.72f)
+            session.askForRegion("product")
+            session.markRegion(NormRect(left,top,left+.28f,top+.28f))
+        }
+    } else if (label == null) Modifier else Modifier.testTag("mark-region").pointerInput(label,mirrored) {
         detectTapGestures { pixel ->
             val point=Offset(x((pixel.x/size.width).coerceIn(0f,1f)),(pixel.y/size.height).coerceIn(0f,1f))
             val start=first

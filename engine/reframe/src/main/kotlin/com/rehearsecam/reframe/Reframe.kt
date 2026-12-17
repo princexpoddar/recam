@@ -190,6 +190,7 @@ class Reframer(
 
     /** Required-part envelope of a frame (visible points only), or null with no subject. */
     private fun envelope(f: FrameObs): NormRect? {
+        if (spec.tracksObject) return f.objectBox
         val pose = f.pose ?: return null
         val pts = spec.required.map { pose[it] }.filter { it.visibility >= 0.5f }
         return if (pts.size < 3) null else boundingBox(pts)

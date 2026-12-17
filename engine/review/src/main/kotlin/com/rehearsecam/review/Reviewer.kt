@@ -29,7 +29,7 @@ class Reviewer(
     private val autoTrim: Boolean = true,
 ) {
     private val profile = Profiles.forShot(shot)
-    val preset: Preset? = Presets.resolve(shot.preset, shot.profile)
+    val preset: Preset? = if (shot.customReview && shot.preset == null) null else Presets.resolve(shot.preset, shot.profile)
 
     /** The last trim, with its reasons (B12). */
     var lastTrim: Trim? = null
@@ -43,7 +43,7 @@ class Reviewer(
         if (recording.isEmpty()) return TakeReport(emptyMap(), emptyList(), preset?.let { false }, text(Rec.Empty), 0, 0, 0f)
         val t0 = recording.first().tNanos
         val frameNs = if (recording.size > 1) recording[1].tNanos - t0 else 66_666_667L
-        val trim = (if (autoTrim) AutoTrim().trim(recording) else Trim(0, (recording.last().tNanos - t0 + frameNs) / 1_000_000L, "off", "off"))
+        val trim = (if (autoTrim && !shot.tracksObject) AutoTrim().trim(recording) else Trim(0, (recording.last().tNanos - t0 + frameNs) / 1_000_000L, "off", "off"))
             .also { lastTrim = it }
         val take = recording.filter { val ms = (it.tNanos - t0) / 1_000_000L; ms >= trim.inMs && ms < trim.outMs }
             .ifEmpty { recording }
@@ -51,7 +51,7 @@ class Reviewer(
 
         // Re-run the deterministic frame model and rules over the take, exactly as live.
         val modeler = FrameModeler(profile, keepClear = shot.keepClear)
-        val rules = RuleEngine(profile, silentDuringTake = true)
+        val rules = RuleEngine(profile, silentDuringTake = true, th = com.rehearsecam.framing.RuleThresholds(tiltDeg = shot.levelMode.toleranceDegrees))
         val counts = HashMap<String, Int>()
         val audioFrames = take.count { it.audio != null }
         val events = ArrayList<Pair<Long, Finding>>() // (nanos since start, finding)
@@ -59,12 +59,12 @@ class Reviewer(
         for (obs in take) {
             val m = modeler.update(obs)
             fun pass(check: String, ok: Boolean) { if (ok) counts.merge(check, 1, Int::plus) }
-            pass(Checks.REQUIRED, m.subjectPresent && m.requiredOut.isEmpty())
+            pass(Checks.REQUIRED, m.subjectPresent && (if (shot.tracksObject) m.requiredInSafe else m.requiredOut.isEmpty()))
             pass(Checks.FULL_BODY, m.subjectPresent && m.pointIn.all { it })
             pass(Checks.FEET, m.subjectPresent && FEET.all { m.pointIn[it] })
             pass(Checks.FACE, obs.face != null)
             pass(Checks.HANDS, obs.hands.size == 2 && obs.hands.all { h -> h.landmarks.all { it.x in 0f..1f && it.y in 0f..1f } })
-            pass(Checks.EXPOSURE, obs.luma.face?.let { it in 0.30f..0.70f } ?: false)
+            pass(Checks.EXPOSURE, (if (shot.tracksObject) obs.objectLuma else obs.luma.face)?.let { it in 0.30f..0.70f } ?: false)
             val eyes = obs.face?.let { f -> minOf(f.leftEyeOpen ?: 1f, f.rightEyeOpen ?: 1f) } ?: 1f
             pass(Checks.QUALITY, obs.sharpness >= 60f && eyes >= 0.5f)
             obs.audio?.let { a -> pass(Checks.AUDIO, a.rmsDb > -50f && a.clippedFraction <= 0.01f) }
@@ -77,6 +77,9 @@ class Reviewer(
         val scores = LinkedHashMap<String, Float>()
         for (c in listOf(Checks.REQUIRED, Checks.FULL_BODY, Checks.FEET, Checks.FACE, Checks.HANDS, Checks.EXPOSURE, Checks.STEADY, Checks.QUALITY)) {
             scores[c] = (counts[c] ?: 0) / n
+        }
+        if (shot.customReview && preset == null) {
+            for (unused in listOf(Checks.FULL_BODY, Checks.FEET, Checks.FACE, Checks.HANDS)) scores.remove(unused)
         }
         if (audioFrames > 0) scores[Checks.AUDIO] = (counts[Checks.AUDIO] ?: 0) / audioFrames.toFloat()
 

@@ -62,7 +62,28 @@ class FrameModeler(
 
     fun update(obs: FrameObs): FrameModel {
         val tSec = obs.tNanos / 1e9
+        if (spec.tracksObject) {
+            val box = obs.objectBox
+            return FrameModel(obs, box != null, null, BooleanArray(33), emptyList(), box, safeRegion,
+                box != null && safeRegion.contains(box), emptyMap(), obs.objectLuma, userFrameOverride ?: UserFrame.forCamera(obs.frontCamera))
+        }
         val raw = obs.pose
+        if (raw == null && spec.customShot && spec.required.isNotEmpty()) {
+            val box = when {
+                BodyParts.FACE.containsAll(spec.required) -> obs.face?.box
+                BodyParts.HANDS.containsAll(spec.required) -> {
+                    val visible = obs.hands.filter { if (it.isLeft) spec.required.any(BodyParts.LEFT_HAND::contains)
+                        else spec.required.any(BodyParts.RIGHT_HAND::contains) }
+                    val expectBoth = spec.required.any(BodyParts.LEFT_HAND::contains) && spec.required.any(BodyParts.RIGHT_HAND::contains)
+                    if (expectBoth && visible.map { it.isLeft }.distinct().size < 2) null
+                    else boundingBox(visible.flatMap { it.landmarks })
+                }
+                else -> null
+            }
+            if (box != null) return FrameModel(obs,true,null,BooleanArray(33),emptyList(),box,safeRegion,
+                safeRegion.contains(box),keepClear.mapValues { it.value.overlapFraction(box) },faceLuma(obs),
+                userFrameOverride ?: UserFrame.forCamera(obs.frontCamera))
+        }
         val smoothed = smoother.smooth(raw, tSec)
         val visIn = hysteresis.update(raw)
 

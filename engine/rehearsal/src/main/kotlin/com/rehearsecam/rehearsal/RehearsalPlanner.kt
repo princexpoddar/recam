@@ -42,6 +42,7 @@ class RehearsalPlanner(
 ) {
     val profile: ProfileSpec = Profiles.forShot(shot)
     val geom: ImageGeom = ImageGeom.of(device, shot.landscape)
+    private val zoomLocked = shot.lockZoom
     private val margins: Margins = profile.margins
 
     var calibration: BodyCalibration? = null
@@ -77,7 +78,7 @@ class RehearsalPlanner(
         val zoom = rehearsal.last().zoomRatio
         val distance = FramingOptimiser.estimateDistance(rehearsal, device, geom) ?: fallbackDistanceM
         val userFrame = UserFrame.forCamera(rehearsal.last().frontCamera)
-        val f = FramingOptimiser.optimise(env, margins, zoom, device, geom, distance, userFrame)
+        val f = FramingOptimiser.optimise(env, margins, zoom, if (zoomLocked) device.copy(zoomMin=zoom, zoomMax=zoom) else device, geom, distance, userFrame)
         lastFraming = f
         return toPlan(f, zoom)
     }
@@ -123,7 +124,7 @@ class RehearsalPlanner(
             stepBackM = f.stepBackM.toFloat(),
             shiftRightM = shiftRight.toFloat(),
             utterances = say.map { Utterance(Templates.render(it, lang), it.severity, it.code) },
-            camera = listOf(CameraCommand.SetZoom(f.zoom)),
+            camera = if (zoomLocked) emptyList() else listOf(CameraCommand.SetZoom(f.zoom)),
         )
     }
 

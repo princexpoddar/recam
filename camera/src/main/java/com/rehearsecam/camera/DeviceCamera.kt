@@ -54,6 +54,18 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
     internal var selector = CameraSelector.DEFAULT_BACK_CAMERA
         private set
 
+    private var portraitCrop: Boolean? = null
+
+    suspend fun setPortraitCrop(value: Boolean?) = withContext(cameraDispatcher) {
+        if (value == portraitCrop) return@withContext
+        check(recording == null)
+        val previous = portraitCrop
+        val currentZoom = zoom
+        portraitCrop = value
+        try { bind() } catch (e: Exception) { portraitCrop = previous; bind(); throw e }
+        if (zoom != currentZoom) execute(CameraCommand.SetZoom(currentZoom))
+    }
+
     suspend fun open(frontPreferred: Boolean = false, capabilitiesChanged: () -> Unit = {}) = withContext(cameraDispatcher) {
         provider = ProcessCameraProvider.getInstance(context).await()
         if (frontPreferred && provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)) selector = CameraSelector.DEFAULT_FRONT_CAMERA
@@ -80,6 +92,7 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
         val next = if (previous == CameraSelector.DEFAULT_BACK_CAMERA) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
         require(provider.hasCamera(next)) { "Other lens unavailable" }
         streamRetries = 0
+        lastMeter = null
         selector = next
         stabilisation = false
         fps = null
@@ -132,7 +145,7 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
         for (group in groups) {
             try {
                 val rotation = view.display?.rotation ?: android.view.Surface.ROTATION_0
-                val portrait = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+                val portrait = portraitCrop ?: (context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT)
                 val ratio = if (portrait) android.util.Rational(9,16) else android.util.Rational(16,9)
                 val shared = UseCaseGroup.Builder().setViewPort(ViewPort.Builder(ratio, rotation)
                     .setScaleType(ViewPort.FILL_CENTER).build())
@@ -198,8 +211,10 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
                 val action = FocusMeteringAction.Builder(point).build()
                 require(camera.cameraInfo.isFocusMeteringSupported(action)) { "Metering unavailable" }
                 camera.cameraControl.startFocusAndMetering(action).await()
+                lastMeter = command
             }
             is CameraCommand.LowLightBoost -> {
+                if (!camera.cameraInfo.isLowLightBoostSupported && !command.on) return@withContext
                 require(camera.cameraInfo.isLowLightBoostSupported) { "Low-light boost unavailable" }
                 camera.cameraControl.enableLowLightBoostAsync(command.on).await()
             }
@@ -215,19 +230,30 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
                 try { bind() } catch (e: Exception) { fps = previous; bind(); throw e }
             }
             is CameraCommand.SetMode -> {
+                if (command.mode == CaptureMode.NONE) { photoMode = CaptureMode.NONE; return@withContext }
                 require(command.mode in profile.modes) { "Extension unavailable" }
                 photoMode = command.mode
             }
         }
     }
 
+    private var lastMeter: CameraCommand.MeterOn? = null
     suspend fun burst(count: Int, onSaved: (Uri, CaptureMode, Float) -> Unit): List<Uri> = withContext(cameraDispatcher) {
         require(count in 1..8)
         check(recording == null)
         val rebind = !combined || photoMode != CaptureMode.NONE
+        val beforeZoom = zoom
+        val beforeExposure = camera.cameraInfo.exposureState.exposureCompensationIndex
+        val focus = lastMeter
+        suspend fun restoreSettings() {
+            if (beforeZoom != zoom) execute(CameraCommand.SetZoom(beforeZoom))
+            if (camera.cameraInfo.exposureState.isExposureCompensationSupported && beforeExposure != camera.cameraInfo.exposureState.exposureCompensationIndex)
+                execute(CameraCommand.SetExposureSteps(beforeExposure))
+            if (focus != null) try { execute(focus) } catch (_: IllegalArgumentException) { /* Extension uses continuous AF. */ }
+        }
         val saved = mutableListOf<Uri>()
         try {
-            if (rebind) bind(photoOnly = true)
+            if (rebind) { bind(photoOnly = true); restoreSettings() }
             repeat(count) {
                 val output = ImageCapture.OutputFileOptions.Builder(context.contentResolver,
                     MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values("Pictures", "jpg", "image/jpeg")).build()
@@ -244,7 +270,7 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
                 saved.add(uri)
                 onSaved(uri, photoMode, camera.cameraInfo.zoomState.value?.zoomRatio ?: 1f)
             }
-        } finally { if (rebind && !closed) bind() }
+        } finally { if (rebind && !closed) { bind(); restoreSettings() } }
         saved
     }
 

@@ -31,7 +31,7 @@ object Templates {
                     else -> "I can't see your $part."
                 }
             }
-            C.SUBJECT_LOST -> "I can't see you. Come back into the frame."
+            C.SUBJECT_LOST -> if (f.params["subject"] == "product") "Tap the product to frame it again." else "I can't see you. Come back into the frame."
             C.PHONE_MOVED -> "The phone moved. Please check it."
             C.TILT -> "The phone is tilted ${p["deg"] ?: "a few"} degrees. Straighten it."
             C.LIGHT_DRIFT -> if (p["direction"] == "bright") "Your face is too bright." else "The light on your face is too dim."
@@ -136,7 +136,7 @@ object Templates {
                     else -> "${n.yourPossessive} ${n.text} ${n.notVisible}।"
                 }
             }
-            C.SUBJECT_LOST -> "आप दिख नहीं रहे। फ्रेम में वापस आइए।"
+            C.SUBJECT_LOST -> if (f.params["subject"] == "product") "वस्तु को फिर से चुनें।" else "आप दिख नहीं रहे। फ्रेम में वापस आइए।"
             C.PHONE_MOVED -> "फ़ोन हिल गया है। कृपया उसे देखिए।"
             C.TILT -> "फ़ोन ${p["deg"] ?: "थोड़ा"} डिग्री झुका है, सीधा कीजिए।"
             C.LIGHT_DRIFT -> if (p["direction"] == "bright") "आपके चेहरे पर रोशनी बहुत तेज़ है।" else "आपके चेहरे पर रोशनी कम है।"

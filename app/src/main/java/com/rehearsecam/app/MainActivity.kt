@@ -19,6 +19,8 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.text.KeyboardOptions
 import com.rehearsecam.app.ui.*
+import com.rehearsecam.contracts.*
+import com.rehearsecam.director.ShotPlanner
 import com.rehearsecam.contracts.Lang
 import com.rehearsecam.contracts.LevelMode
 import androidx.compose.ui.unit.dp
@@ -68,6 +70,10 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
         session.setLevelMode(if (preferences.getBoolean("strict-level", false)) com.rehearsecam.contracts.LevelMode.STRICT
             else com.rehearsecam.contracts.LevelMode.RELAXED)
     }
+    var firstOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        if (firstOpen) { firstOpen = false; session.openCamera() }
+    }
     val stage = session.state
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val controls = rememberCameraControls(stage !in listOf(IDLE, REVIEW), session)
@@ -76,9 +82,19 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
             if (stage == CAPTURE) controls.stop() else session.finish()
         }
     }
+    var editJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val planShot: (String) -> Unit = { text ->
+        editJob?.cancel()
+        editJob = scope.launch {
+            editShot(text, session, if (director.available) { prompt -> director.turn(prompt) } else null)
+            if (!session.plannerOpen && session.state == SETUP) controls.message = ShotPlanner.describe(session.spec)
+        }
+    }
     val submit: (String) -> Unit = { text ->
         val command = session.parse(text)
-        if (command != null) dispatch(command,session,controls,scope)
+        if (session.plannerOpen) planShot(text)
+        else if (command != null) dispatch(command,session,controls,scope)
+        else if (stage == SETUP && ShotPlanner.parse(session.spec,text) != null) planShot(text)
         else scope.launch {
             try { runDirector(context,text,director,session,controls,scope) }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -108,34 +124,47 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
             if (stage == IDLE) {
                 val directorStatus by director.status.collectAsState()
                 HomeContent(session, directorStatus, setLevel)
-                PrimaryButton("Prepare shot", session::advance, enabled = !controls.busy, icon = arrowIcon)
+                PrimaryButton("Open camera", session::openCamera, enabled = !controls.busy)
+                OutlineButton("Prepare shot", session::advance, enabled = !controls.busy, icon = arrowIcon)
                 session.archive?.let {
                     ArchivePanel(it, session::rankTakes)
                     it.error.collectAsState().value?.let { message -> Notice(message, tone = Tone.WARNING) }
                 }
                 return@Column
             }
-            Breadcrumb(listOf("Home", profileName(session.profile), stepName(stage)))
-            StepCard("${profileName(session.profile)} session", stage)
+            if (stage == SETUP) Segmented(Medium.entries, if (session.spec.isPhoto) Medium.PHOTO else Medium.VIDEO,
+                { humanize(it.name) }, { if (!controls.busy) { session.changeSpec(session.spec.copy(medium=it)); controls.message = "" } })
+            if (stage in listOf(REHEARSAL, PREFLIGHT)) Caption(stepName(stage))
             if (stage == REVIEW) session.report?.let { ReviewPanel(session, it, if (director.available) { prompt -> director.turn(prompt) } else null) }
             val primary: @Composable () -> Unit = {
                 PrimaryButton(
                     when (stage) {
                         PREFLIGHT -> "Continue to setup"
-                        SETUP -> "Rehearse"
+                        SETUP -> if (!session.spec.isPhoto) "Record video" else when (session.spec.trigger) {
+                            Trigger.MANUAL -> "Take photo"
+                            Trigger.TIMER -> "Start photo timer"
+                            Trigger.WHEN_READY -> "Take when ready"
+                        }
                         REHEARSAL -> if (session.plan == null) "Plan framing" else "Verify new rehearsal"
-                        ARMED -> "Start take"
+                        ARMED -> if (session.spec.isPhoto) "Take photo now" else "Start take"
                         CAPTURE -> "Stop take"
                         else -> "Another take"
                     },
                     onClick = {
                         when (stage) {
-                            ARMED -> controls.start(session)
+                            SETUP -> if (!session.spec.isPhoto) {
+                                if (session.armDirect()) controls.start(session, withCountdown = false)
+                            } else when (session.spec.trigger) {
+                                Trigger.MANUAL -> dispatch(Command.Photos(session.spec.count),session,controls,scope)
+                                Trigger.TIMER -> controls.photoTimer { dispatch(Command.Photos(session.spec.count),session,controls,scope) }
+                                Trigger.WHEN_READY -> session.armDirect()
+                            }
+                            ARMED -> if (session.spec.isPhoto) dispatch(Command.Photos(session.spec.count),session,controls,scope) else controls.start(session)
                             CAPTURE -> controls.stop()
                             else -> session.advance()
                         }
                     },
-                    enabled = !controls.busy && (stage != PREFLIGHT || controls.preflightOk && controls.ready) &&
+                    enabled = !controls.busy && (stage !in listOf(SETUP,PREFLIGHT) || controls.ready) &&
                         (stage !in listOf(ARMED, CAPTURE) || controls.ready),
                     danger = stage in listOf(ARMED, CAPTURE),
                     icon = when (stage) {
@@ -150,17 +179,29 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
                 primary()
             } else CameraPanel(controls, session) {
                 primary()
+                if (stage == ARMED && session.spec.isPhoto) Caption("Waiting for a steady, sharp frame. You can take it now.")
+                if (stage == ARMED && session.spec.isPhoto) GhostButton("Cancel automatic shutter",session::disarmPhoto)
+                if (controls.countdown > 0) GhostButton("Cancel timer",controls::cancelCountdown)
+                if (stage == SETUP && !controls.busy) {
+                    if (session.spec.tracksObject && session.regionToMark == null) OutlineButton("Select product", { session.askForRegion("product") })
+                    ShotChat(session, controls, planShot)
+                    Caption(ShotPlanner.describe(session.spec))
+                    if (!session.spec.isPhoto && !session.spec.tracksObject)
+                        OutlineButton("Rehearse", session::advance, compact = true)
+                }
+                if (stage == REHEARSAL && !session.canRecordAnyway)
+                    OutlineButton("Record now", { if (session.armDirect()) controls.start(session,false) }, enabled=controls.ready && !controls.busy)
                 if (session.canRecordAnyway) {
                     Caption("Framing hasn't passed after ${session.failedChecks} checks. You can still record: " +
                         "Solake keeps guiding you and marks every moment out of frame in the review.")
                     OutlineButton("Record anyway", { if (session.recordAnyway()) controls.start(session) },
                         enabled = !controls.busy && controls.ready)
                 }
-                if (stage in listOf(PREFLIGHT, SETUP)) LevelCard(session, setLevel)
-                if (stage == SETUP) ShotOptions(session)
+                if (stage == PREFLIGHT) LevelCard(session, setLevel)
+                if (stage == SETUP && !controls.busy) ShotOptions(session)
                 if (session.profile == Profile.TALK && stage == SETUP) ScriptField(session)
             }
-            InputPanel(controls, session.language, stage, submit, heard)
+            InputPanel(controls, session.language, stage, submit, heard, session.plannerOpen && stage == SETUP)
         }
     }
 }

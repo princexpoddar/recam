@@ -28,13 +28,14 @@ class PhotoDirector(
     val minGain: Float = 0.05f,
     shutterThresholds: ShutterThresholds = ShutterThresholds(),
 ) {
+    private val zoomLocked = shot.lockZoom
     private val spec = Profiles.forShot(shot)
     val scorer = CompositionScorer(spec, shot.keepClear)
     val smartZoom = SmartZoom(scorer, device, shot.landscape)
     private val shutter = SmartShutter(shutterThresholds)
     private val ranker = BurstRanker(spec, scorer, lang)
     /** Active when ShotSpec.style names a template of the library (B11). */
-    val coach: PoseCoach? = PoseLibrary.byName(shot.style)?.let { PoseCoach(it) }
+    val coach: PoseCoach? = PoseLibrary.byName(shot.style).takeUnless { spec.tracksObject }?.let { PoseCoach(it) }
 
     private var lastSearch: Long? = null
     private var lastZoom: Long? = null
@@ -51,7 +52,7 @@ class PhotoDirector(
         val obs = model.obs
         val t = obs.tNanos
         val camera = ArrayList<CameraCommand>(1)
-        if (state == SessionState.SETUP) {
+        if (state == SessionState.SETUP && !spec.tracksObject && !zoomLocked) {
             val due = lastSearch?.let { t - it >= searchEveryMs * 1_000_000L } ?: true
             val settled = lastZoom?.let { t - it >= settleMs * 1_000_000L } ?: true
             if (due && settled) {

@@ -35,7 +35,7 @@ private fun decode(context: Context, uri: Uri, longest: Int): Bitmap =
     }
 
 /** Runs on a background thread. */
-fun analyzePhoto(context: Context, uri: Uri): PhotoAnalysis {
+fun analyzePhoto(context: Context, uri: Uri, person: Boolean = true): PhotoAnalysis {
     val preview = decode(context, uri, 512)
     val options = ImageSegmenter.ImageSegmenterOptions.builder()
         .setBaseOptions(BaseOptions.builder().setModelAssetPath("selfie.task").build())
@@ -43,7 +43,7 @@ fun analyzePhoto(context: Context, uri: Uri): PhotoAnalysis {
     var mask: FloatArray? = null
     var mw = 0
     var mh = 0
-    runCatching {
+    if (person) runCatching {
         ImageSegmenter.createFromOptions(context, options).use { segmenter ->
             BitmapImageBuilder(preview).build().use { image ->
                 val masks = segmenter.segment(image).confidenceMasks().orElse(emptyList())
@@ -102,9 +102,9 @@ fun blurBackground(source: Bitmap, mask: FloatArray, mw: Int, mh: Int): Bitmap {
 }
 
 /** Renders [look] (and optionally the background blur) on a full-size copy and saves it to Pictures/Solake. */
-fun saveEditedPhoto(context: Context, uri: Uri, look: PhotoLook, blur: Boolean, analysis: PhotoAnalysis): Uri {
+fun saveEditedPhoto(context: Context, uri: Uri, look: PhotoLook, blur: Boolean, analysis: PhotoAnalysis? = null): Uri {
     val full = decode(context, uri, 2400)
-    val base = if (blur && analysis.mask != null) blurBackground(full, analysis.mask, analysis.maskWidth, analysis.maskHeight)
+    val base = if (blur && analysis?.mask != null) blurBackground(full, analysis.mask, analysis.maskWidth, analysis.maskHeight)
         .also { full.recycle() } else full
     val out = Bitmap.createBitmap(base.width, base.height, Bitmap.Config.ARGB_8888)
     Canvas(out).drawBitmap(base, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply {
@@ -115,6 +115,7 @@ fun saveEditedPhoto(context: Context, uri: Uri, look: PhotoLook, blur: Boolean, 
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "Solake-${look.name.lowercase()}${if (blur) "-blur" else ""}-${System.currentTimeMillis()}.jpg")
             put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
             put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Solake")
         }
         val resolver = context.contentResolver
@@ -123,6 +124,7 @@ fun saveEditedPhoto(context: Context, uri: Uri, look: PhotoLook, blur: Boolean, 
             checkNotNull(resolver.openOutputStream(target)) { "Could not save the photo" }.use {
                 check(out.compress(Bitmap.CompressFormat.JPEG, 92, it)) { "Could not save the photo" }
             }
+            resolver.update(target, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null,null)
         } catch (e: Exception) { resolver.delete(target, null, null); throw e }
         return target
     } finally { out.recycle() }

@@ -63,4 +63,6 @@ data class FrameObs(
     val recordedLandscape: Boolean? = null, // encoded media orientation, filled during review
     val otherPoses: List<List<Lm>> = emptyList(),
     val otherPosesWorld: List<List<Lm>> = emptyList(),
+    val objectBox: NormRect? = null,
+    val objectLuma: Float? = null,
 )

@@ -32,22 +32,27 @@ internal fun dispatch(command: Command, session: SessionController, controls: Ca
     if (command == Command.Again && session.state == REVIEW) { session.advance(); return }
     val device = controls.camera ?: return
     when (command) {
-        Command.Start -> if (session.state == ARMED || session.recordAnyway()) controls.start(session)
+        Command.Start -> if (session.spec.isPhoto) {
+            if (session.state == SETUP || session.state == ARMED) dispatch(Command.Photos(session.spec.count),session,controls,scope)
+        } else if (session.recordAnyway() || session.armDirect()) controls.start(session)
         Command.Stop -> if (session.state == CAPTURE) controls.stop()
         Command.Again -> if (session.state == REVIEW) session.advance()
-        Command.Rehearse -> if (session.state == SETUP) session.advance()
+        Command.Rehearse -> if (session.state == SETUP && !session.spec.isPhoto && !session.spec.tracksObject) session.advance()
         Command.Check -> if (session.state == REHEARSAL) session.advance()
         Command.Closer, Command.Wider -> if (session.state != CAPTURE) cameraAction(controls,scope) {
             device.execute(CameraCommand.SetZoom(device.zoom * if (command == Command.Closer) 1.15f else 1f/1.15f))
+            session.changeSpec(session.spec.copy(lockZoom=true))
         }
         is Command.Photos -> if (session.state in listOf(SETUP,REHEARSAL,ARMED)) cameraAction(controls,scope) {
-            controls.message = "Saved ${session.capturePhotos(device,command.n.coerceIn(1,8))} photos"
+            session.disarmPhoto()
+            val count = session.capturePhotos(device, command.n.coerceIn(1,8))
+            controls.message = if (count == 1) "Photo saved" else "Saved $count photos"
         }
     }
 }
 
 @Composable
-internal fun InputPanel(controls: CameraControls, language: Lang, stage: SessionState, submit: (String) -> Unit, heard: (String) -> Unit) {
+internal fun InputPanel(controls: CameraControls, language: Lang, stage: SessionState, submit: (String) -> Unit, heard: (String) -> Unit, planning: Boolean = false) {
     val context = LocalContext.current
     val latest by rememberUpdatedState(submit)
     val latestHeard by rememberUpdatedState(heard)
@@ -55,6 +60,7 @@ internal fun InputPanel(controls: CameraControls, language: Lang, stage: Session
     val input = remember(context) { OnDeviceInput(context, { text, held -> if (held) latest(text) else latestHeard(text) },
         { controls.message = it }, {
             voiceState = it
+            if (it == VoiceState.FAILED || it == VoiceState.IDLE) controls.listening = false
             controls.preparingVoice = it == VoiceState.PREPARING
         }, { buffer, count -> controls.voiceMeter?.accept(buffer, count) }) }
     val activity = context as? MainActivity
@@ -84,7 +90,7 @@ internal fun InputPanel(controls: CameraControls, language: Lang, stage: Session
         }
         onDispose { activity?.talkKey = null; controls.listening = false; input.pause() }
     }
-    val active = handsFree && canListen
+    val active = handsFree && canListen && !planning
     LaunchedEffect(input, active, language, stage) {
         input.handsFree(if (active) locale else null)
     }
@@ -93,6 +99,20 @@ internal fun InputPanel(controls: CameraControls, language: Lang, stage: Session
         onDispose { controls.handsFree = false }
     }
     var show by remember { mutableStateOf(false) }
+    DisposableEffect(planning, micGranted, canListen, locale) {
+        controls.dictate = if (!planning) null else ({
+            if (!micGranted) requestMic.launch(android.Manifest.permission.RECORD_AUDIO)
+            else if (canListen) {
+                controls.listening = !controls.listening
+                if (controls.listening) input.start(locale) else input.release()
+            }
+        })
+        onDispose {
+            controls.dictate = null
+            if (planning && controls.listening) { controls.listening = false; input.pause() }
+        }
+    }
+    if (planning) return
     if (!show && voiceState == VoiceState.PREPARING)
         Caption("Preparing offline voice…", color = Tokens.mutedFg)
     Disclosure("Voice and text commands", show, { show = !show }, icon = androidx.compose.material.icons.Icons.Outlined.KeyboardVoice) {

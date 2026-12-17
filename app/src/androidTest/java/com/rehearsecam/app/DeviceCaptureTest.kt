@@ -44,7 +44,6 @@ class DeviceCaptureTest {
     }
 
     @Test fun volumeKeyTemporarilyTakesOverHandsFreeVoice() {
-        action("Prepare shot")
         action("Voice and text commands")
         fun waitForCaption(prefix: String, timeoutMs: Long = 30_000) = ui.waitUntil(timeoutMs) {
             ui.onAllNodes(hasText(prefix, substring = true)).fetchSemanticsNodes().isNotEmpty()
@@ -67,6 +66,7 @@ class DeviceCaptureTest {
         val logDirectory = File(context.filesDir,"observations")
         val uriBefore = media(context)
         try {
+            action("End session")
             demoShot("01-profile")
             action("Prepare shot")
             demoShot("02-preflight")
@@ -137,7 +137,7 @@ class DeviceCaptureTest {
             action("Another take")
             ui.onNodeWithText("Rehearse").assertExists()
             action("End session")
-            val session = archive.sessions().single { it.id !in existing }
+            val session = archive.sessions().single { row -> archive.takes(row.id).any { it.mediaUri == uri.toString() } }
             val log = File(logDirectory,"${session.id}.jsonl")
             val frames = ContractJson.decodeLines(log.readText())
             val take = archive.takes(session.id).single()
@@ -164,6 +164,7 @@ class DeviceCaptureTest {
             arrayOf("Pictures/Solake/"),null)?.use { it.count } ?: 0
         val before = count()
         try {
+            action("End session")
             action("Strict ±2°")
             action("Relaxed ±8°")
             action("Travel")
@@ -188,9 +189,73 @@ class DeviceCaptureTest {
             ui.waitUntil(90_000) { ui.onAllNodesWithText("Saved 6 photos").fetchSemanticsNodes().isNotEmpty() }
             assertEquals(3, ui.runOnUiThread { controller.bestPhotos.size })
             assertEquals(before+6,count())
+            val bestUri = ui.runOnUiThread { controller.bestPhotos.first().first.toString() }
             action("End session")
-            archive.delete(archive.sessions().single { it.id !in existing }.id)
+            archive.delete(archive.sessions().single { row -> archive.selectedPhotos(row.id).any { it.uri == bestUri } }.id)
             assertEquals(before,count())
+        } finally {
+            archive.sessions().filter { it.id !in existing }.forEach { archive.delete(it.id) }
+            archive.close()
+        }
+    }
+
+    @Test fun photoTimerCanBeCancelledAndSavesTheRequestedLook() {
+        val context = ui.activity.applicationContext
+        val archive = SessionArchive(context)
+        val session = ui.runOnUiThread { androidx.lifecycle.ViewModelProvider(ui.activity)[SessionController::class.java] }
+        try {
+            action("Plan my shot")
+            ui.onNode(hasSetTextAction()).performTextInput("A warm product photo on a timer")
+            action("Apply")
+            action("Plan my shot")
+            action("Start photo timer")
+            action("Cancel timer")
+            assertNull(ui.runOnUiThread { session.studioPhoto })
+            action("Start photo timer")
+            ui.waitUntil(90000) { ui.runOnUiThread { session.studioPhoto != null } }
+            val original = ui.runOnUiThread { session.studioPhoto!!.toString() }
+            ui.waitUntil(20000) { archive.sessions().any { row ->
+                val photos = archive.selectedPhotos(row.id)
+                photos.any { it.uri == original } && photos.any { it.reasonsJson?.contains("Warm") == true }
+            } }
+            val row = archive.sessions().single { archive.selectedPhotos(it.id).any { p -> p.uri == original } }
+            assertEquals(2,archive.selectedPhotos(row.id).size)
+            action("End session")
+            archive.delete(row.id)
+        } finally { archive.close() }
+    }
+
+    @Test fun productBriefSavesPhotoAndAllowsAnImmediateVideo() {
+        val context = ui.activity.applicationContext
+        val archive = SessionArchive(context)
+        val existing = archive.sessions().map { it.id }.toSet()
+        try {
+            action("Plan my shot")
+            ui.onNode(hasSetTextAction()).performTextInput("An original landscape product photo of my watch on a table")
+            action("Apply")
+            ui.waitUntil(15000) { ui.onAllNodesWithText("Take photo").fetchSemanticsNodes().isNotEmpty() }
+            action("Plan my shot")
+            action("Select product")
+            ui.onNodeWithTag("mark-region").performScrollTo().performTouchInput {
+                click(percentOffset(.35f,.32f)); click(percentOffset(.68f,.70f))
+            }
+            val session = ui.runOnUiThread { androidx.lifecycle.ViewModelProvider(ui.activity)[SessionController::class.java] }
+            ui.waitUntil(90000) { ui.runOnUiThread { session.latest?.objectBox != null } }
+            assertTrue(ui.runOnUiThread { session.latest?.pose == null && session.spec.tracksObject })
+            action("Take photo")
+            ui.waitUntil(90000) { ui.runOnUiThread { session.studioPhoto != null } }
+            val saved = ui.runOnUiThread { session.studioPhoto!! }
+            context.contentResolver.openInputStream(saved)!!.use { assertEquals(255,it.read()); assertEquals(216,it.read()) }
+            val size = android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(context.contentResolver,saved)) { decoder,_,_ ->
+                decoder.setTargetSampleSize(8)
+            }
+            try { assertTrue("Landscape JPEG in upright phone", size.width > size.height) } finally { size.recycle() }
+            action("Video")
+            action("Record video")
+            ui.waitUntil(60000) { ui.runOnUiThread { session.recordedMs >= 1200 } }
+            action("Stop take")
+            ui.waitUntil(60000) { ui.onAllNodesWithText("Another take").fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(ui.runOnUiThread { session.report!!.issues.none { it.code == "LIMB_OUT" } })
         } finally {
             archive.sessions().filter { it.id !in existing }.forEach { archive.delete(it.id) }
             archive.close()

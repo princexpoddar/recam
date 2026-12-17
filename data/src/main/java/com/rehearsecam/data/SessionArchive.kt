@@ -125,6 +125,7 @@ class SessionArchive(private val context: Context) : AutoCloseable {
         val id = current ?: return
         dao.photo(Photo(UUID.randomUUID().toString(), id, uri.toString(), mode.name, zoom, null, null))
     }
+    fun labelPhoto(uri: Uri, label: String) = dao.rankPhoto(uri.toString(),null,ContractJson.json.encodeToString(listOf(label)))
     fun rankPhoto(uri: Uri, rank: RankedPhoto) = dao.rankPhoto(uri.toString(),rank.score,ContractJson.json.encodeToString(listOf(rank.reason)))
     fun selectedPhotos(session: String) = dao.selectedPhotos(session)
     fun takeReview(take: Take): TakeReport? {

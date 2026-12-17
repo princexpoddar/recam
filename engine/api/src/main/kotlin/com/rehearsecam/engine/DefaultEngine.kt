@@ -3,6 +3,7 @@ package com.rehearsecam.engine
 import com.rehearsecam.contracts.Aspect
 import com.rehearsecam.contracts.BodyCalibration
 import com.rehearsecam.contracts.BurstFrame
+import com.rehearsecam.contracts.CameraCommand
 import com.rehearsecam.contracts.Command
 import com.rehearsecam.contracts.CropKey
 import com.rehearsecam.contracts.DeviceProfile
@@ -48,7 +49,7 @@ class DefaultEngine : Engine {
         this.lang = lang
         this.framing = Framing(spec, lang, device)
         this.rehearsal = RehearsalPlanner(spec, device, lang)
-        this.photo = if (ShotKind.isPhoto(spec.profile)) PhotoDirector(spec, device, lang) else null
+        this.photo = if (spec.isPhoto) PhotoDirector(spec, device, lang) else null
     }
 
     override fun onFrame(obs: FrameObs, state: SessionState): FrameDecision {
@@ -59,7 +60,7 @@ class DefaultEngine : Engine {
         return FrameDecision(
             findings = f.findings,
             utterances = f.utterances,
-            camera = f.camera + photoOut?.camera.orEmpty(),
+            camera = (f.camera + photoOut?.camera.orEmpty()).filterNot { (it is CameraCommand.SetZoom && spec?.lockZoom == true) || (it is CameraCommand.SetExposureSteps && spec?.lockExposure == true) },
             fireShutter = photoOut?.fire == true,
             envelope = f.model.envelope,
             safeRegion = f.model.safeRegion,

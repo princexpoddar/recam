@@ -29,7 +29,7 @@ class Framing(
     private val exposure = device?.let { ExposureController(it) }
     private val metering = MeteringTracker(profile.meter)
     private val lighting = LightingAdvisor()
-    val modes: ModePolicy? = device?.let { ModePolicy(shot.profile, it, hasKeepClear = shot.keepClear.isNotEmpty()) }
+    val modes: ModePolicy? = device?.let { ModePolicy(shot.profile, it, photo = shot.isPhoto, hasKeepClear = shot.keepClear.isNotEmpty(), objectOnly = shot.tracksObject) }
 
     data class Result(
         val model: FrameModel,
@@ -45,11 +45,11 @@ class Framing(
         val findings = ArrayList(rules.evaluate(model, state))
         val camera = ArrayList<CameraCommand>(3)
         if (active) {
-            val advice = ArrayList(lighting.evaluate(obs, state))
+            val advice = ArrayList(if (profile.tracksObject) emptyList() else lighting.evaluate(obs, state))
             modes?.update(obs, state)?.let { r -> camera += r.camera; advice += r.findings }
             findings += advice.distinctBy { it.code }
-            metering.update(obs)?.let { camera += it }
-            exposure?.update(obs.luma.face, obs.tNanos)?.let { camera += it }
+            if (!profile.tracksObject || obs.objectBox != null) metering.update(obs)?.let { camera += it }
+            exposure?.update(if (profile.tracksObject) obs.objectLuma else obs.luma.face, obs.tNanos)?.let { camera += it }
         }
         findings += extra(model)
         return Result(model, findings, speaker.select(findings, obs.tNanos, state), camera)

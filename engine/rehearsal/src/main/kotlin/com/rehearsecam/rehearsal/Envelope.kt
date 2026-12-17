@@ -139,7 +139,7 @@ class EnvelopeAccumulator(
         val sigma = extrapolator.scale(obs)
         val observed = required.filter { img[it].visibility >= 0.5f }.associateWith { img[it] }
         val extra = if (options.extrapolate) extrapolator.extrapolate(obs, sigma)
-            .filterKeys { it in required || it == HEAD_TOP } else emptyMap()
+            .filterKeys { it in required || (it == HEAD_TOP && 0 in required) } else emptyMap()
         frames += FramePoints(obs.tNanos, observed, extra, sigma)
     }
 

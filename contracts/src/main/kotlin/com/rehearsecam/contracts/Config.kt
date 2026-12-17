@@ -34,6 +34,11 @@ data class DeviceProfile(
 @Serializable
 enum class LevelMode(val toleranceDegrees: Double) { RELAXED(8.0), STRICT(2.0) }
 
+@Serializable enum class Medium { PHOTO, VIDEO }
+@Serializable enum class Guidance { VISUAL, SPOKEN, QUIET }
+@Serializable enum class Subject { PERSON, OBJECT, HELD_OBJECT }
+@Serializable enum class Trigger { MANUAL, TIMER, WHEN_READY }
+
 @Serializable
 data class ShotSpec(
     val profile: Profile,
@@ -45,4 +50,20 @@ data class ShotSpec(
     val preset: String? = null,
     val silentDuringTake: Boolean = false,
     val levelMode: LevelMode = LevelMode.STRICT, // Legacy sessions retain their original grading.
-)
+    val medium: Medium? = null,
+    val subject: Subject = Subject.PERSON,
+    val allowedCrop: List<String> = emptyList(),
+    val lockZoom: Boolean = false,
+    val lockExposure: Boolean = false,
+    val guidance: Guidance = Guidance.SPOKEN,
+    val look: String? = null,
+    val trigger: Trigger = Trigger.MANUAL,
+    val count: Int = 1,
+    val objectRegion: NormRect? = null,
+    val productView: String = "whole item",
+    val fixedOrientation: Boolean = false,
+    val customReview: Boolean = false,
+) {
+    val isPhoto: Boolean get() = medium == Medium.PHOTO || medium == null && profile in setOf(Profile.TRAVEL, Profile.PRODUCT)
+    val tracksObject: Boolean get() = subject != Subject.PERSON
+}

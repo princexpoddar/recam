@@ -75,7 +75,7 @@ class MeteringTracker(private val target: MeterTarget, val moveFraction: Float =
             MeterTarget.FACE -> face
             MeterTarget.HANDS -> hands ?: face
             MeterTarget.FACE_AND_HANDS -> if (face != null && hands != null) face.union(hands) else face ?: hands
-            MeterTarget.OBJECT -> obs.subjectMask ?: hands ?: face
+            MeterTarget.OBJECT -> obs.objectBox ?: obs.subjectMask ?: hands ?: face
         } ?: return null
         // A little context around the region, kept inside the frame.
         return r.expand(0.02f, 0.02f).clampToFrame()

@@ -81,8 +81,9 @@ class CompositionScorer(
         val required = spec.required.map { pose[it] }
         val inSafe = if (required.isEmpty()) 1f else required.count { it.visibility >= VIS && it.x in safe.x0..safe.x1 && it.y in safe.y0..safe.y1 } / required.size.toFloat()
 
-        val top = headTop(pose)
-        val bottom = visible.maxOfOrNull { it.value.y } ?: 1f
+        val included = required.filter { it.visibility >= VIS }
+        val top = if (0 in spec.required) headTop(pose) else included.minOfOrNull { it.y } ?: .5f
+        val bottom = included.maxOfOrNull { it.y } ?: top
         val h = (bottom - top).coerceAtLeast(0f)
         val height = gauss(h - targetHeight, 0.12f)
 
@@ -100,6 +101,7 @@ class CompositionScorer(
         }
 
         val near = JOINTS.count { i ->
+            if (i !in spec.required) return@count false
             val p = pose[i]
             listOf(p.x, 1f - p.x, p.y, 1f - p.y).any { abs(it) <= EDGE_BAND }
         }

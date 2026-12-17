@@ -135,6 +135,7 @@ class RuleEngine(
     private val keepClear = HashMap<String, Rule>()
 
     private var lastState: SessionState? = null
+    private var acquiredSubject = false
     private var baseRoll: Double? = null
     private var basePitch: Double? = null
     private var moved = false
@@ -156,8 +157,10 @@ class RuleEngine(
 
         // ---- Subject and body parts ----
         val framingActive = state in FRAMING_STATES
-        val lostLevel = lost.update(framingActive && !m.subjectPresent, t)
-        emit(FindingCodes.SUBJECT_LOST, lost, lostLevel, Priority.CRITICAL, mapOf("heldMs" to "${lost.heldMs}"))
+        if (m.subjectPresent) acquiredSubject = true
+        val waitingForSubject = spec.customShot && state == SessionState.SETUP && !acquiredSubject
+        val lostLevel = lost.update(framingActive && !waitingForSubject && !m.subjectPresent, t)
+        emit(FindingCodes.SUBJECT_LOST, lost, lostLevel, Priority.CRITICAL, mapOf("heldMs" to "${lost.heldMs}", "subject" to if (spec.tracksObject) "product" else "person"))
 
         val outByGroup = m.requiredOut.groupBy { BodyParts.groupOf(it.index) }
         for ((group, rule) in limbRules) {

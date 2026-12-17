@@ -16,6 +16,7 @@ internal suspend fun runDirector(context: Context, text: String, director: Local
     val request = SetupRequest.parse(text)
     fun respectRequest(spec: ShotSpec) = spec.copy(
         landscape=request.landscape ?: spec.landscape,
+        fixedOrientation=request.landscape != null || spec.fixedOrientation,
         mustVisible=if (request.fullBody) (spec.mustVisible + "full_body").distinct() else spec.mustVisible,
         style=if (request.cinematic) "cinematic" else spec.style)
     fun fallback() {
