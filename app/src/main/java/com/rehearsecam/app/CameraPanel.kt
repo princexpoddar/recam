@@ -282,6 +282,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
     if (controls.message.isNotBlank() && !sign) Notice(controls.message)
     actions()
 
+    if (stage != SessionState.CAPTURE) session.studioPhoto?.let { PhotoStudio(it, controls, session.language) }
     if (session.bestPhotos.isNotEmpty() && stage != SessionState.CAPTURE) GlassCard {
         SectionHeader("Best photos", "${session.bestPhotos.size} picked")
         session.bestPhotos.forEachIndexed { i, (uri, rank) -> PhotoPreview(uri, "${i+1}. ${rank.reason}") }

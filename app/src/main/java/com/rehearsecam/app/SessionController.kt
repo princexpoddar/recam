@@ -131,6 +131,9 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         private set
     var bestPhotos by mutableStateOf(emptyList<Pair<android.net.Uri, RankedPhoto>>())
         private set
+    /** The photo the studio card suggests looks and background fixes for: the best of the last burst. */
+    var studioPhoto by mutableStateOf<android.net.Uri?>(null)
+        private set
     suspend fun capturePhotos(camera: com.rehearsecam.camera.DeviceCamera, count: Int): Int {
         val sessionId = id
         val zoom = camera.zoom
@@ -146,6 +149,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
                 archive?.submit { ranked.forEach { (uri, rank) -> rankPhoto(uri, rank) } }
             }
         }
+        if (id == sessionId) studioPhoto = (if (photos.size > 1) bestPhotos.firstOrNull()?.first else null) ?: photos.lastOrNull()
         return photos.size
     }
 
@@ -352,6 +356,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         device = null
         media = null
         bestPhotos = emptyList()
+        studioPhoto = null
         plan = null
         failedChecks = 0
         unverifiedTake = false
