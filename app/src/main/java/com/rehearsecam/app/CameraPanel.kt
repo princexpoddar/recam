@@ -45,6 +45,9 @@ internal class CameraEnv(
     val setDebug: (Boolean) -> Unit,
 )
 
+/** The pose score that counts as matched and starts the hold before the shutter fires. */
+private const val POSE_SHOOT_SCORE = 82
+
 internal enum class CameraSheet { PLAN, SETTINGS, STUDIO, CHECKS }
 
 internal class CameraControls(private val scope: kotlinx.coroutines.CoroutineScope) {
@@ -59,6 +62,14 @@ internal class CameraControls(private val scope: kotlinx.coroutines.CoroutineSco
     var listening by mutableStateOf(false)
     var handsFree by mutableStateOf(false)
     var preparingVoice by mutableStateOf(false)
+    /** Whether the pose picker strip is open. */
+    var poseStrip by mutableStateOf(false)
+    /** The pose template the outline shows, by id, or null when the pose guide is off. */
+    var pose by mutableStateOf<String?>(null)
+    /** How closely the live pose matches [pose]. */
+    var poseMatch by mutableStateOf<com.rehearsecam.perception.PoseMatch?>(null)
+    /** Displayed width over height of the preview the outline is drawn on. */
+    @Volatile var poseAspect = 9f / 16f
     /** The direction currently shown as the viewfinder subtitle. */
     var caption by mutableStateOf("")
     /** A standing warning about the setup, such as low hand contrast. */
@@ -256,6 +267,11 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, m
     var observationHz by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(perception, voice) {
         var firstNs = 0L
+        var poseHeldNs = 0L
+        var poseShotNs = 0L
+        var poseTipNs = 0L
+        var issueNs = 0L
+        var hadIssue = false
         var intervals = 0
         perception.frames.collect { frame ->
             if (firstNs == 0L) firstNs = frame.tNanos else intervals++
@@ -290,6 +306,39 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, m
             if (!quietTake && !visual && session.spec.guidance == Guidance.SPOKEN && !session.plannerOpen) decision?.utterances?.filter {
                 (!perception.thermal.poseOnly || it.priority == Priority.CRITICAL) && !(session.state == SessionState.SETUP && it.findingCode == "SUBJECT_LOST")
             }?.forEach(voice::speak)
+            // Say so when a problem the person was told about is fixed, so the guidance doesn't only nag.
+            val stageNow = session.state
+            if (decision?.utterances?.any { it.priority != Priority.INFO } == true) hadIssue = true
+            if (decision?.findings?.any { it.severity != Priority.INFO } == true) issueNs = frame.tNanos
+            else if (hadIssue && frame.tNanos - issueNs > 1_500_000_000L &&
+                stageNow in listOf(SessionState.SETUP, SessionState.ARMED, SessionState.REHEARSAL) && controls.pose == null) {
+                hadIssue = false
+                controls.say?.invoke(Utterance("That's it. Hold right there.", Priority.GUIDANCE, "PRAISE"))
+            }
+            // Pose guide: score the live pose against the outline, nudge, and shoot once it's held.
+            val guide = com.rehearsecam.perception.PoseGuide.byId(controls.pose)?.takeIf { session.spec.isPhoto }
+            if (guide == null) { controls.poseMatch = null; poseHeldNs = 0L } else {
+                val match = com.rehearsecam.perception.PoseGuide.match(guide, frame.pose, controls.poseAspect)
+                controls.poseMatch = match
+                val canShoot = stageNow in listOf(SessionState.SETUP, SessionState.ARMED) && !controls.busy && controls.ready &&
+                    !session.plannerOpen && controls.countdown == 0 && controls.sheet == null
+                if (match != null && match.score >= POSE_SHOOT_SCORE && canShoot) {
+                    if (poseHeldNs == 0L) {
+                        poseHeldNs = frame.tNanos
+                        controls.say?.invoke(Utterance("Lovely. Hold it.", Priority.GUIDANCE, "POSE_MATCH"))
+                    } else if (frame.tNanos - poseHeldNs > 900_000_000L && frame.tNanos - poseShotNs > 5_000_000_000L) {
+                        poseShotNs = frame.tNanos; poseHeldNs = 0L
+                        dispatch(Command.Photos(session.spec.count), session, controls, scope)
+                    }
+                } else {
+                    poseHeldNs = 0L
+                    val tip = match?.tip
+                    if (tip != null && canShoot && frame.tNanos - poseTipNs > 6_000_000_000L) {
+                        poseTipNs = frame.tNanos
+                        controls.say?.invoke(Utterance(tip, Priority.GUIDANCE, "POSE_GUIDE"))
+                    }
+                }
+            }
             decision?.findings?.firstOrNull { it.params["onset"] == "true" && it.severity != Priority.INFO }?.let {
                 if (!quietTake && !session.plannerOpen && (visual || session.spec.guidance == Guidance.SPOKEN)) voice.cue(it.severity == Priority.CRITICAL, visual, !visual)
             }
@@ -336,6 +385,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, m
             .aspectRatio(if (cropPortrait ?: portrait) 9f/16 else 16f/9)
             .background(if (fill) Tokens.fill else Tokens.well)) {
         AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
+        controls.pose?.takeIf { session.spec.isPhoto }?.let { id -> PoseOutline(id, observation, controls) }
         if (debug || session.spec.tracksObject) LandmarkOverlay(if (session.spec.tracksObject) observation?.copy(pose=null,hands=emptyList(),face=null) else observation, session.decision)
         if (stage == SessionState.SETUP) KeepClearOverlay(session,observation?.frontCamera == true)
         if (session.profile == Profile.TALK && session.script.isNotBlank() && stage == SessionState.CAPTURE) {

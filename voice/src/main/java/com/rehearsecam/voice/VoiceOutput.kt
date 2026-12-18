@@ -39,8 +39,24 @@ class VoiceOutput(context: Context, private val torch: (Boolean) -> Unit) : Auto
     } }
     fun language(value: Lang) {
         lang = value
-        if (ready) tts.language = if (value == Lang.HI) Locale.forLanguageTag("hi-IN") else Locale.ENGLISH
+        if (!ready) return
+        val wanted = if (value == Lang.HI) Locale.forLanguageTag("hi-IN") else Locale.forLanguageTag("en-IN")
+        val result = tts.setLanguage(wanted)
+        if (value == Lang.EN && (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED))
+            tts.language = Locale.ENGLISH
+        bestVoice(wanted)?.let { tts.voice = it }
+        // A touch slower and brighter than the default reads as calm and friendly rather than robotic.
+        tts.setSpeechRate(.94f)
+        tts.setPitch(1.06f)
     }
+
+    /** The best offline voice for [locale]: same country first, then highest quality, then lowest latency. */
+    private fun bestVoice(locale: Locale): android.speech.tts.Voice? = runCatching {
+        tts.voices.orEmpty().filter {
+            it.locale.language == locale.language && !it.isNetworkConnectionRequired &&
+                TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features
+        }.maxWithOrNull(compareBy<android.speech.tts.Voice>({ it.locale.country == locale.country }, { it.quality }, { -it.latency }))
+    }.getOrNull()
     fun speak(item: Utterance) {
         if (closed) return
         queuedAt[item] = SystemClock.elapsedRealtime()

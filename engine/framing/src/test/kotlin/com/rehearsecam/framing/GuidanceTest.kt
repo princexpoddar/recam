@@ -30,43 +30,43 @@ class GuidanceTest {
             assertTrue(!e.contains('{') && !h.contains('{') && !e.contains("null") && !h.contains("null"), "$code: $e / $h")
             assertTrue(devanagari.containsMatchIn(h), "$code Hindi: $h")
             assertTrue(e.split(' ').size <= 18, "$code is short enough to speak: $e")
-            assertTrue(e != "Please check the camera.", "$code has its own English template")
+            assertTrue(e != "Let's check the camera.", "$code has its own English template")
             assertTrue(h != "कृपया कैमरा देखिए।", "$code has its own Hindi template")
         }
-        assertEquals("Please check the camera.", en("NO_SUCH_CODE"))
+        assertEquals("Let's check the camera.", en("NO_SUCH_CODE"))
         assertEquals("कृपया कैमरा देखिए।", hi("NO_SUCH_CODE"))
     }
 
     @Test
     fun appendixCExamples() {
-        assertEquals("Move one step to your right.", en(FindingCodes.SHIFT_X, "metres" to "0.6", "side" to "right"))
+        assertEquals("Just one step to your right.", en(FindingCodes.SHIFT_X, "metres" to "0.6", "side" to "right"))
         assertEquals("एक कदम अपनी दाईं ओर जाइए।", hi(FindingCodes.SHIFT_X, "metres" to "0.6", "side" to "right"))
-        assertEquals("Step back about two steps.", en(FindingCodes.DISTANCE, "metres" to "1.1", "direction" to "back"))
+        assertEquals("Take a step back, about two steps.", en(FindingCodes.DISTANCE, "metres" to "1.1", "direction" to "back"))
         assertEquals("लगभग दो कदम पीछे जाइए।", hi(FindingCodes.DISTANCE, "metres" to "1.1", "direction" to "back"))
-        assertEquals("Your left hand leaves the frame on your left.", en(FindingCodes.LIMB_OUT, "part" to "left_hand", "side" to "left"))
-        assertEquals("The phone is tilted 3 degrees. Straighten it.", en(FindingCodes.TILT, "deg" to "3"))
+        assertEquals("Bring your left hand in a little. It's slipping out on your left.", en(FindingCodes.LIMB_OUT, "part" to "left_hand", "side" to "left"))
+        assertEquals("The phone is tipped about 3 degrees. Let's straighten it.", en(FindingCodes.TILT, "deg" to "3"))
         assertEquals("फ़ोन 3 डिग्री झुका है, सीधा कीजिए।", hi(FindingCodes.TILT, "deg" to "3"))
-        assertEquals("The light is behind you. Turn so it falls on your face.", en(FindingCodes.BACKLIT))
-        assertEquals("Turn your shoulders a little toward the camera.", en(FindingCodes.POSE, "joint" to "shoulders"))
+        assertEquals("The light's behind you. Turn so it falls on your face.", en(FindingCodes.BACKLIT))
+        assertEquals("Turn your shoulders a little toward me.", en(FindingCodes.POSE, "joint" to "shoulders"))
         assertEquals("कंधे थोड़ा कैमरे की ओर घुमाइए।", hi(FindingCodes.POSE, "joint" to "shoulders"))
-        assertEquals("Perfect. Hold your position.", en(FindingCodes.READY))
+        assertEquals("That's it. Hold right there.", en(FindingCodes.READY))
         assertEquals("बिल्कुल सही, ऐसे ही रहिए।", hi(FindingCodes.READY))
     }
 
     @Test
     fun distancesUseStepsThenMetres() {
-        assertEquals("Step back about half a step.", en(FindingCodes.DISTANCE, "metres" to "0.3"))
-        assertEquals("Step back about 2.5 metres.", en(FindingCodes.DISTANCE, "metres" to "2.6"))
-        assertEquals("Step back about 2 metres.", en(FindingCodes.DISTANCE, "metres" to "1.9"))
-        assertEquals("Come closer about one step.", en(FindingCodes.DISTANCE, "metres" to "0.7", "direction" to "closer"))
+        assertEquals("Take a step back, about half a step.", en(FindingCodes.DISTANCE, "metres" to "0.3"))
+        assertEquals("Take a step back, about 2.5 metres.", en(FindingCodes.DISTANCE, "metres" to "2.6"))
+        assertEquals("Take a step back, about 2 metres.", en(FindingCodes.DISTANCE, "metres" to "1.9"))
+        assertEquals("Come a little closer, about one step.", en(FindingCodes.DISTANCE, "metres" to "0.7", "direction" to "closer"))
         assertEquals("लगभग 2.5 मीटर पीछे जाइए।", hi(FindingCodes.DISTANCE, "metres" to "2.6"))
     }
 
     @Test
     fun limbOutCoversEveryEdge() {
-        assertEquals("Your right foot leaves the frame at the bottom.", en(FindingCodes.LIMB_OUT, "part" to "right_foot", "side" to "bottom"))
-        assertEquals("Your head leaves the frame at the top.", en(FindingCodes.LIMB_OUT, "part" to "head", "side" to "top"))
-        assertEquals("I can't see your left leg.", en(FindingCodes.LIMB_OUT, "part" to "left_leg", "side" to "hidden"))
+        assertEquals("Your right foot is slipping out at the bottom.", en(FindingCodes.LIMB_OUT, "part" to "right_foot", "side" to "bottom"))
+        assertEquals("Your head is slipping out at the top.", en(FindingCodes.LIMB_OUT, "part" to "head", "side" to "top"))
+        assertEquals("I've lost your left leg. Bring it back into view.", en(FindingCodes.LIMB_OUT, "part" to "left_leg", "side" to "hidden"))
     }
 
     @Test

@@ -57,8 +57,10 @@ internal fun CameraScreen(session: SessionController, controls: CameraControls, 
         }
         TopBar(session, controls, Modifier.align(Alignment.TopCenter).statusBarsPadding())
         Toast(controls, Modifier.align(Alignment.TopCenter).padding(top = statusTop + TopBarHeight + 12.dp))
+        PoseScore(session, controls, Modifier.align(Alignment.TopCenter).padding(top = statusTop + TopBarHeight + 52.dp))
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
             Direction(session, controls)
+            if (controls.poseStrip && session.spec.isPhoto && session.state in listOf(SETUP, ARMED)) PosePicker(controls)
             StageActions(session, controls, scope)
             ControlBand(session, controls, scope, videoAction)
         }
@@ -98,6 +100,10 @@ private fun TopBar(session: SessionController, controls: CameraControls, modifie
                 val next = when (spec.guidance) { Guidance.SPOKEN -> Guidance.VISUAL; Guidance.VISUAL -> Guidance.QUIET; Guidance.QUIET -> Guidance.SPOKEN }
                 session.changeSpec(spec.copy(guidance = next))
                 controls.message = when (next) { Guidance.SPOKEN -> "Spoken directions"; Guidance.VISUAL -> "On-screen directions"; Guidance.QUIET -> "Directions off" }
+            }
+            if (spec.isPhoto) BarIcon(Icons.Outlined.AccessibilityNew, if (controls.pose != null) "Pose guide on" else "Pose guide",
+                on = controls.pose != null || controls.poseStrip, enabled = stage in listOf(SETUP, ARMED)) {
+                controls.poseStrip = !controls.poseStrip
             }
             if (spec.isPhoto) BarIcon(Icons.Outlined.Crop, if (spec.bothOrientations) "Vertical and horizontal on" else "Vertical and horizontal off",
                 on = spec.bothOrientations, enabled = editable) {
@@ -174,6 +180,7 @@ private fun Direction(session: SessionController, controls: CameraControls) {
         controls.caption.takeIf { it.isNotBlank() },
         session.audioWarning.takeIf { it.isNotBlank() && session.state == CAPTURE },
         controls.notice.takeIf { it.isNotBlank() },
+        controls.poseMatch?.tip?.takeIf { controls.pose != null && session.spec.isPhoto },
     )
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -560,5 +567,40 @@ private fun CutPreview(uri: android.net.Uri, label: String, modifier: Modifier) 
             thumb?.let { Image(it.asImageBitmap(), label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         }
         Caption(label)
+    }
+}
+
+/** The pose library as a strip of pills over the controls. Picking one draws its outline; Off hides it. */
+@Composable
+private fun PosePicker(controls: CameraControls) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Chip("Off", primary = controls.pose == null) { controls.pose = null }
+        com.rehearsecam.perception.PoseGuide.all.forEach { template ->
+            Chip(template.name, primary = controls.pose == template.id) {
+                controls.pose = template.id
+                controls.message = "Match the outline. It shoots when you hold the pose"
+            }
+        }
+    }
+}
+
+/** The pose name and how closely the live pose matches it. */
+@Composable
+private fun PoseScore(session: SessionController, controls: CameraControls, modifier: Modifier) {
+    val template = com.rehearsecam.perception.PoseGuide.byId(controls.pose) ?: return
+    if (!session.spec.isPhoto) return
+    val match = controls.poseMatch
+    val matched = (match?.score ?: 0) >= 82
+    Row(modifier.clip(RoundedCornerShape(18.dp)).background(if (matched) Tokens.onScrim else Tokens.scrim)
+        .padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(Icons.Outlined.AccessibilityNew, null, Modifier.size(16.dp), tint = if (matched) Color.Black else Tokens.onScrim)
+        Text(when {
+            match == null -> "${template.name} · step into view"
+            matched -> "${template.name} · hold it"
+            else -> "${template.name} · ${match.score}%"
+        }, style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            color = if (matched) Color.Black else Tokens.onScrim)
     }
 }

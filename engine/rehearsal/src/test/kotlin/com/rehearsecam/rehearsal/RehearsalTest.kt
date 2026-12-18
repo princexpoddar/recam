@@ -237,7 +237,7 @@ class RehearsalTest {
         assertTrue(!r1.ok && !r2.ok && !r3.ok)
         assertTrue(r2.retryPlan!!.zoom < r1.retryPlan!!.zoom, "the second retry widens more: ${r1.retryPlan!!.zoom} → ${r2.retryPlan!!.zoom}")
         assertEquals(RehearsalPlanner.TWO_STEPS_M.toFloat(), r3.retryPlan!!.stepBackM)
-        assertEquals("Step back about two steps.", r3.retryPlan!!.utterances.single().text)
+        assertEquals("Take a step back, about two steps.", r3.retryPlan!!.utterances.single().text)
         // The counter resets after the fallback.
         assertTrue(p.verify(unplanned).retryPlan!!.stepBackM < RehearsalPlanner.TWO_STEPS_M.toFloat())
     }

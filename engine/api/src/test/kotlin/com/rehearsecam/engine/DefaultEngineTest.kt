@@ -70,7 +70,7 @@ class DefaultEngineTest {
     @Test
     fun renderUsesTheConfiguredLanguage() {
         val f = Finding("READY", Priority.GUIDANCE)
-        assertEquals("Perfect. Hold your position.", engine().render(f).text)
+        assertEquals("That's it. Hold right there.", engine().render(f).text)
         assertEquals("बिल्कुल सही, ऐसे ही रहिए।", engine(Lang.HI).render(f).text)
     }
 
@@ -78,7 +78,7 @@ class DefaultEngineTest {
     fun setupGuidanceIsSpoken() {
         val e = engine()
         val said = frames("hand_out").flatMap { e.onFrame(it, SessionState.SETUP).utterances }
-        assertEquals(listOf("Your left hand leaves the frame on your left."), said.map { it.text })
+        assertEquals(listOf("Bring your left hand in a little. It's slipping out on your left."), said.map { it.text })
     }
 
     @Test

@@ -72,7 +72,7 @@ class PoseCoachTest {
         assertEquals(FindingCodes.POSE, c.code)
         assertEquals("shoulders", c.params["joint"])
         assertEquals(Priority.GUIDANCE, c.severity)
-        assertEquals("Turn your shoulders a little toward the camera.", Templates.render(c, Lang.EN))
+        assertEquals("Turn your shoulders a little toward me.", Templates.render(c, Lang.EN))
         assertEquals(false, out.last().ok)
     }
 
