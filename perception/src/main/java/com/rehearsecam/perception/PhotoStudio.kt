@@ -45,7 +45,8 @@ fun analyzePhoto(context: Context, uri: Uri, person: Boolean = true): PhotoAnaly
     var mh = 0
     if (person) runCatching {
         ImageSegmenter.createFromOptions(context, options).use { segmenter ->
-            BitmapImageBuilder(preview).build().use { image ->
+            // Closing an MPImage recycles its bitmap, so the segmenter gets its own copy.
+            BitmapImageBuilder(preview.copy(Bitmap.Config.ARGB_8888, false)).build().use { image ->
                 val masks = segmenter.segment(image).confidenceMasks().orElse(emptyList())
                 try {
                     masks.lastOrNull()?.let { m ->

@@ -40,7 +40,7 @@ internal fun ShotOptions(session: SessionController) {
             session.changeSpec(s.copy(landscape=if (it==null) s.landscape else it=="landscape",fixedOrientation=it!=null))
         }
         Choice("Guidance", s.guidance.name.lowercase(), Guidance.entries.map { it.name.lowercase() }) {
-            session.changeSpec(s.copy(guidance=if (it == null) Guidance.VISUAL else Guidance.valueOf(it.uppercase())))
+            session.changeSpec(s.copy(guidance=if (it == null) Guidance.SPOKEN else Guidance.valueOf(it.uppercase())))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Lock zoom", Modifier.weight(1f))

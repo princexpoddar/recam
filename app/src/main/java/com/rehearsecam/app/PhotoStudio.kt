@@ -44,7 +44,7 @@ internal fun PhotoStudio(uri: Uri, controls: CameraControls, language: Lang, sho
         value = withContext(Dispatchers.Default) {
             try { com.rehearsecam.perception.analyzePhoto(context.applicationContext, uri, !shot.tracksObject && shot.keepClear.isEmpty()) }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { failed = true; null }
+            catch (e: Exception) { android.util.Log.w("PhotoStudio", "Photo analysis failed", e); failed = true; null }
         }
     }
     var look by remember(uri) { mutableStateOf<PhotoLook?>(null) }

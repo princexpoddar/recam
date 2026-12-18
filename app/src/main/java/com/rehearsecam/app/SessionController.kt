@@ -264,7 +264,9 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
     private fun defaultSpec(p: Profile) = ShotSpec(p, emptyList(), emptyMap(), p == Profile.DANCE,
         silentDuringTake = p == Profile.DANCE, levelMode = LevelMode.RELAXED,
         medium = if (p in listOf(Profile.TRAVEL,Profile.PRODUCT)) Medium.PHOTO else Medium.VIDEO,
-        subject = if (p == Profile.PRODUCT) Subject.OBJECT else Subject.PERSON, guidance = Guidance.VISUAL, customReview = true)
+        subject = if (p == Profile.PRODUCT) Subject.OBJECT else Subject.PERSON,
+        // Spoken directions are the point of a hands-free camera. Sign mode stays visual: signers watch, not listen.
+        guidance = if (p == Profile.SIGN) Guidance.VISUAL else Guidance.SPOKEN, customReview = true)
     fun changeSpec(value: ShotSpec) {
         if (state !in listOf(IDLE, PREFLIGHT, SETUP)) return
         questions = emptyList()

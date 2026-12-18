@@ -14,7 +14,7 @@ internal class YamNet(context: Context) : AutoCloseable {
     private val model = context.assets.openFd("yamnet.task").use { fd ->
         FileInputStream(fd.fileDescriptor).channel.use { it.map(FileChannel.MapMode.READ_ONLY,fd.startOffset,fd.declaredLength) }
     }
-    private val interpreter = Interpreter(model,Interpreter.Options().setNumThreads(1))
+    private val interpreter = Interpreter(model,Interpreter.Options().setNumThreads(1).setUseXNNPACK(false))
     private val labels = context.assets.open("yamnet.labels").bufferedReader().use { it.readLines() }
     private fun buffer(n: Int) = ByteBuffer.allocateDirect(n).order(ByteOrder.nativeOrder())
     private val input = buffer(interpreter.getInputTensor(0).numBytes())
