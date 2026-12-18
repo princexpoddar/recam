@@ -19,6 +19,7 @@ class SessionArchive(private val context: Context) : AutoCloseable {
     private var take: Take? = null
     private var firstFrame: Long? = null
     private var takeWriter: BufferedWriter? = null
+    private var lastTakeNs = 0L
     private var pending = 0
 
     fun open(id: String, spec: ShotSpec, device: DeviceProfile) {
@@ -36,6 +37,7 @@ class SessionArchive(private val context: Context) : AutoCloseable {
         val session = current ?: return
         take = Take(UUID.randomUUID().toString(), session, null, 0, 0, 0, 0f).also(dao::take)
         firstFrame = null
+        lastTakeNs = 0L
         takeWriter = file(requireNotNull(take).id).bufferedWriter()
     }
     fun frame(obs: FrameObs, decision: FrameDecision, videoTimeNs: Long? = null) {
@@ -43,7 +45,11 @@ class SessionArchive(private val context: Context) : AutoCloseable {
         log.appendLine(ContractJson.encodeFrame(obs))
         if (++pending >= 15) { log.flush(); pending = 0 }
         val id = take?.id ?: return
-        if (videoTimeNs != null) takeWriter?.appendLine(ContractJson.encodeFrame(obs.copy(tNanos = videoTimeNs)))
+        if (videoTimeNs != null) {
+            if (videoTimeNs < 0L) return
+            lastTakeNs = maxOf(lastTakeNs, videoTimeNs)
+            takeWriter?.appendLine(ContractJson.encodeFrame(obs.copy(tNanos = videoTimeNs)))
+        }
         val start = firstFrame ?: obs.tNanos.also { firstFrame = it }
         val ms = (videoTimeNs ?: (obs.tNanos-start))/1_000_000
         val box = decision.envelope
@@ -66,7 +72,22 @@ class SessionArchive(private val context: Context) : AutoCloseable {
         val row = take ?: return
         takeWriter?.close()
         takeWriter = null
+        // CameraX can deliver analysis frames after the encoder has written its last frame.
+        if (lastTakeNs > durationMs * 1_000_000L) {
+            val path = file(row.id)
+            val temp = File.createTempFile("trim-", ".jsonl", directory)
+            try {
+                temp.bufferedWriter().use { out ->
+                    path.forEachLine { line ->
+                        val frame = ContractJson.json.decodeFromString(FrameObs.serializer(), line)
+                        if (frame.tNanos in 0L..durationMs * 1_000_000L) out.appendLine(line)
+                    }
+                }
+                android.system.Os.rename(temp.absolutePath, path.absolutePath)
+            } finally { temp.delete() }
+        }
         db.runInTransaction {
+            dao.trimMetrics(row.id, durationMs)
             dao.take(row.copy(mediaUri = uri.toString(), durationMs = durationMs, inMs = report.inMs,
                 outMs = report.outMs, takeScore = report.takeScore))
             dao.report(Report(row.id, ContractJson.json.encodeToString(report.scores), report.recommendation, null))
@@ -84,7 +105,10 @@ class SessionArchive(private val context: Context) : AutoCloseable {
             val tempTake = File.createTempFile("capture-", ".jsonl",directory)
             try {
                 tempTake.bufferedWriter().use { out ->
-                    frames.forEach { f -> out.appendLine(ContractJson.encodeFrame(f.copy(tNanos = offsetNs + f.tNanos - frames.first().tNanos))) }
+                    frames.forEach { f ->
+                        val time = offsetNs + f.tNanos - frames.first().tNanos
+                        if (time in 0L..row.durationMs * 1_000_000L) out.appendLine(ContractJson.encodeFrame(f.copy(tNanos = time)))
+                    }
                 }
                 android.system.Os.rename(tempTake.absolutePath,takeFile.absolutePath)
             } finally { tempTake.delete() }

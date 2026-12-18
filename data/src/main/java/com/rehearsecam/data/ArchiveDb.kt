@@ -28,6 +28,7 @@ import androidx.room.*
     @Query("DELETE FROM Event WHERE takeId=:takeId") fun clearTakeEvents(takeId: String)
     @Query("UPDATE MetricSample SET rmsDb=:db WHERE takeId=:takeId AND tMs=:ms") fun audio(takeId: String,ms: Long,db: Float)
     @Query("DELETE FROM Take WHERE id=:id AND mediaUri IS NULL") fun discardTake(id: String)
+    @Query("DELETE FROM MetricSample WHERE takeId=:id AND tMs>:duration") fun trimMetrics(id: String, duration: Long)
     @Query("DELETE FROM MetricSample WHERE takeId=:id") fun discardMetrics(id: String)
     @Upsert fun plan(row: RehearsalPlan)
     @Upsert fun metric(row: MetricSample)

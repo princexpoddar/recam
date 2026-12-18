@@ -117,7 +117,7 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
     }
     // Hands-free speech runs all the time, so only short grammar commands act; anything else is ignored.
     val heard: (String) -> Unit = { text ->
-        if (!session.plannerOpen) session.parse(text)?.let { command ->
+        if (!session.plannerOpen && controls.sheet == null) session.parse(text)?.let { command ->
             controls.message = "Heard \"$text\""
             dispatch(command,session,controls,scope)
         }

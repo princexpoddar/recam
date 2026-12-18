@@ -116,7 +116,7 @@ fun saveEditedPhoto(context: Context, uri: Uri, look: PhotoLook, blur: Boolean, 
     } finally { out.recycle() }
 }
 
-private fun saveJpeg(context: Context, image: Bitmap, name: String): Uri {
+internal fun saveJpeg(context: Context, image: Bitmap, name: String): Uri {
     val values = ContentValues().apply {
         put(MediaStore.MediaColumns.DISPLAY_NAME, name)
         put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
@@ -145,7 +145,7 @@ fun saveBothOrientations(context: Context, uri: Uri, person: Boolean = true): Li
             val small = Bitmap.createScaledBitmap(full, 512 * full.width / maxOf(full.width, full.height),
                 512 * full.height / maxOf(full.width, full.height), true)
             val (mask, mw, mh) = personMask(context, small)
-            small.recycle()
+            if (small !== full) small.recycle()
             mask?.let { Reframe.subject(it, mw, mh) }
         }
         val stamp = System.currentTimeMillis()

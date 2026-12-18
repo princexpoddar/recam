@@ -20,6 +20,15 @@ class ShotModeTest {
         assertEquals(Profile.COOKING, dance.inMode(ShotMode.TABLETOP, photo = false).profile)
     }
 
+    @Test fun selectedProductStaysSelectedWhenSwitchingToVideo() {
+        val region = NormRect(.2f,.3f,.7f,.8f)
+        val photo = dance.inMode(ShotMode.TABLETOP, true).copy(objectRegion = region)
+        val video = photo.inMode(ShotMode.TABLETOP, false)
+        assertEquals(Profile.PRODUCT, video.profile)
+        assertEquals(region, video.objectRegion)
+        assertFalse(video.isPhoto)
+    }
+
     @Test fun signIsItsOwnVisualOnlyVideoMode() {
         val talk = dance.inMode(ShotMode.PORTRAIT, photo = false)
         assertEquals(Profile.TALK, talk.profile)

@@ -23,12 +23,29 @@ class DeviceCaptureTest {
         Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
     @get:Rule(order = 1) val ui = createAndroidComposeRule<MainActivity>()
 
+    // Live analysis keeps producing frames. Drive Compose explicitly while waiting for real CameraX events.
+    @org.junit.Before fun controlPreviewClock() { ui.mainClock.autoAdvance = false }
+
+    private fun waitFor(timeout: Long, condition: () -> Boolean) {
+        ui.waitUntil(timeout) {
+            ui.mainClock.advanceTimeBy(64)
+            condition()
+        }
+    }
+
     private fun action(label: String) {
-        val match = hasText(label) and hasClickAction() and isEnabled()
-        ui.waitUntil(if (label == "Continue to setup") 120_000 else 60_000) {
+        android.util.Log.i("SolakeTest", "Press $label")
+        val match = (hasText(label) or hasContentDescription(label)) and hasClickAction() and isEnabled()
+        waitFor(if (label == "Continue") 120_000 else 60_000) {
             ui.onAllNodes(match).fetchSemanticsNodes().isNotEmpty()
         }
-        ui.onNode(match).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        ui.onAllNodes(match).onLast().performSemanticsAction(SemanticsActions.OnClick)
+        ui.mainClock.advanceTimeBy(64)
+    }
+
+    private fun resetSession() {
+        action("Settings")
+        action("Start a new session")
     }
 
     // Opt-in screenshots and a camera clip for the offline demo kit.
@@ -38,14 +55,28 @@ class DeviceCaptureTest {
     }
     private fun demoShot(name: String) {
         val folder = demoFolder() ?: return
-        ui.onNodeWithText("Solake").performScrollTo()
         val image = ui.onRoot().captureToImage().asAndroidBitmap()
         File(folder,"$name.png").outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
     }
 
+    @Test fun formatPreviewAndTableDetailAreReachableFromTheCamera() {
+        action("Tabletop")
+        action("Studio tools")
+        ui.onNodeWithText("Choose a reference").assertExists()
+        action("Mark ingredient or dish")
+        val region = ui.onNodeWithTag("mark-region")
+        region.performTouchInput { click(percentOffset(.32f,.3f)); click(percentOffset(.61f,.52f)) }
+        val session = ui.runOnUiThread { androidx.lifecycle.ViewModelProvider(ui.activity)[SessionController::class.java] }
+        waitFor(10_000) { ui.runOnUiThread { session.spec.objectRegion != null } }
+        action("Studio tools")
+        ui.onNode(isToggleable()).performSemanticsAction(SemanticsActions.OnClick)
+        action("Check my widest move")
+        waitFor(20_000) { ui.runOnUiThread { !session.checkingMovement && session.moveCheck.isNotEmpty() } }
+    }
+
     @Test fun volumeKeyTemporarilyTakesOverHandsFreeVoice() {
-        action("Voice and text commands")
-        fun waitForCaption(prefix: String, timeoutMs: Long = 30_000) = ui.waitUntil(timeoutMs) {
+        action("Settings")
+        fun waitForCaption(prefix: String, timeoutMs: Long = 30_000) = waitFor(timeoutMs) {
             ui.onAllNodes(hasText(prefix, substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
         // A clean AVD must install its language assets and initialize native inference first.
@@ -66,37 +97,32 @@ class DeviceCaptureTest {
         val logDirectory = File(context.filesDir,"observations")
         val uriBefore = media(context)
         try {
-            action("End session")
+            resetSession()
             demoShot("01-profile")
-            action("Prepare shot")
+            action("Settings")
+            action("Camera checks")
             demoShot("02-preflight")
-            action("Continue to setup")
+            action("Continue")
             demoShot("03-setup")
             action("Rehearse")
             val controller = ui.runOnUiThread { androidx.lifecycle.ViewModelProvider(ui.activity)[SessionController::class.java] }
-            ui.waitUntil(90_000) { ui.runOnUiThread { controller.latest != null } }
-            // The emulator has an empty virtual room. Supply a centred pose for verification only.
-            fun pressWithPose(label: String) {
-                val button = ui.onNode(hasText(label) and hasClickAction() and isEnabled()).performScrollTo()
-                // The empty virtual room keeps producing frames. Inject the fixture and press the real button
-                // in one UI callback so a blank camera frame cannot slip between them.
-                button.performSemanticsAction(SemanticsActions.OnClick) { click ->
-                    val frame = requireNotNull(controller.latest)
-                    val pose = List(33) { i -> com.rehearsecam.contracts.Lm(.45f + (i % 2)*.1f,.32f+i*.011f) }
-                    for (i in 0..30) controller.observe(frame.copy(tNanos = frame.tNanos - (30-i)*100_000_000L, pose = pose))
-                    click()
-                }
+            waitFor(90_000) { ui.runOnUiThread { controller.latest != null } }
+            action("Plan framing")
+            action("Check rehearsal")
+            // The emulator films an empty room. Exercise the same skip path a creator can choose.
+            if (ui.runOnUiThread { controller.state == com.rehearsecam.contracts.SessionState.ARMED }) {
+                demoShot("04-armed")
+                action("Start take")
+            } else {
+                assertEquals(com.rehearsecam.contracts.SessionState.REHEARSAL, ui.runOnUiThread { controller.state })
+                action("Skip and record")
             }
-            pressWithPose("Plan framing")
-            pressWithPose("Verify new rehearsal")
-            demoShot("04-armed")
-            action("Start take")
-            ui.waitUntil(60_000) { ui.onAllNodesWithText("Stop take").fetchSemanticsNodes().isNotEmpty() }
-            ui.waitUntil(90_000) { ui.runOnUiThread { controller.recordedMs >= 2200 } }
+            waitFor(60_000) { ui.onAllNodesWithContentDescription("Stop recording").fetchSemanticsNodes().isNotEmpty() }
+            waitFor(90_000) { ui.runOnUiThread { controller.recordedMs >= 2200 } }
             demoShot("05-capture")
-            action("Stop take")
-            ui.waitUntil(60_000) { ui.onAllNodesWithText("Another take").fetchSemanticsNodes().isNotEmpty() }
-            ui.waitUntil(90_000) { ui.onAllNodes(hasText("Recorded audio ·",substring=true)).fetchSemanticsNodes().isNotEmpty() }
+            action("Stop recording")
+            waitFor(60_000) { ui.onAllNodesWithText("Another take").fetchSemanticsNodes().isNotEmpty() }
+            waitFor(90_000) { ui.onAllNodes(hasText("Recorded audio ·",substring=true)).fetchSemanticsNodes().isNotEmpty() }
             demoShot("06-review")
             val uri = (media(context) - uriBefore).single()
             demoFolder()?.let { folder ->
@@ -134,9 +160,26 @@ class DeviceCaptureTest {
                     } finally { metadata.release() }
                 } finally { context.contentResolver.delete(exported,null,null) }
             }
+            val pack = listOf(Version.WIDE, Version.VERTICAL, Version.PROMO, Version.COVER)
+            try {
+                action("Make creator pack")
+                waitFor(120_000) { ui.runOnUiThread { controller.exportingVersion == null &&
+                    pack.all { it in controller.savedVersions || it in controller.versionErrors } } }
+                val versions = ui.runOnUiThread { controller.savedVersions.toMap() }
+                assertEquals(ui.runOnUiThread { controller.versionErrors.toString() }, pack.toSet(), versions.keys)
+                val vertical = kotlinx.coroutines.runBlocking {
+                    com.rehearsecam.export.videoInfo(context, versions.getValue(Version.VERTICAL).uri)
+                }
+                assertTrue(vertical.height > vertical.width)
+                waitFor(10_000) { ui.onAllNodesWithText("Make creator pack").fetchSemanticsNodes().isNotEmpty() }
+                ui.onNodeWithText("Make creator pack").assertIsNotEnabled()
+            } finally {
+                ui.runOnUiThread { controller.savedVersions.values.map { it.uri }.distinct() }
+                    .filter { it != uri }.forEach { context.contentResolver.delete(it,null,null) }
+            }
             action("Another take")
             ui.onNodeWithText("Rehearse").assertExists()
-            action("End session")
+            resetSession()
             val session = archive.sessions().single { row -> archive.takes(row.id).any { it.mediaUri == uri.toString() } }
             val log = File(logDirectory,"${session.id}.jsonl")
             val frames = ContractJson.decodeLines(log.readText())
@@ -164,33 +207,39 @@ class DeviceCaptureTest {
             arrayOf("Pictures/Solake/"),null)?.use { it.count } ?: 0
         val before = count()
         try {
-            action("End session")
+            resetSession()
+            action("Settings")
             action("Strict ±2°")
             action("Relaxed ±8°")
-            action("Travel")
-            action("Prepare shot")
-            action("Continue to setup")
+            action("Close settings")
+            action("Photo")
+            action("Settings")
+            action("Camera checks")
+            action("Continue")
             val controller = ui.runOnUiThread { androidx.lifecycle.ViewModelProvider(ui.activity)[SessionController::class.java] }
-            ui.waitUntil(90_000) { ui.runOnUiThread { controller.latest?.audio?.labels?.isNotEmpty() == true } }
-            action("Voice and text commands")
+            waitFor(90_000) { ui.runOnUiThread { controller.latest?.audio?.labels?.isNotEmpty() == true } }
+            action("Settings")
             ui.onNode(hasSetTextAction()).performTextInput("A cinematic portrait. Keep the waterfall clear.")
-            action("Run command")
-            ui.waitUntil(30_000) { ui.onAllNodesWithTag("mark-region").fetchSemanticsNodes().isNotEmpty() }
-            ui.onNodeWithTag("mark-region").performScrollTo().performTouchInput {
+            action("Run")
+            if (ui.runOnUiThread { controller.plannerOpen }) action("Mark waterfall in camera")
+            waitFor(30_000) { ui.onAllNodesWithTag("mark-region").fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithTag("mark-region").performTouchInput {
                 click(percentOffset(.2f,.2f)); click(percentOffset(.75f,.8f))
             }
+            waitFor(15000) { ui.runOnUiThread { controller.spec.keepClear.containsKey("waterfall") } }
             val protected = ui.runOnUiThread { controller.spec }
             assertEquals("cinematic",protected.style)
             assertFalse(protected.landscape)
             assertTrue(requireNotNull(protected.keepClear["waterfall"]).x1 > .7f)
-            action("Camera controls")
-            action("2×")
+            action("2")
+            action("Settings")
             action("Six photos")
-            ui.waitUntil(90_000) { ui.onAllNodesWithText("Saved 6 photos").fetchSemanticsNodes().isNotEmpty() }
+            waitFor(90_000) { ui.runOnUiThread { controller.bestPhotos.size == 3 } }
+            action("Close settings")
             assertEquals(3, ui.runOnUiThread { controller.bestPhotos.size })
             assertEquals(before+6,count())
             val bestUri = ui.runOnUiThread { controller.bestPhotos.first().first.toString() }
-            action("End session")
+            resetSession()
             archive.delete(archive.sessions().single { row -> archive.selectedPhotos(row.id).any { it.uri == bestUri } }.id)
             assertEquals(before,count())
         } finally {
@@ -205,7 +254,7 @@ class DeviceCaptureTest {
         val existing = archive.sessions().map { it.id }.toSet()
         val before = media(context)
         try {
-            action("Plan my shot")
+            action("Describe your shot")
             action("Guide me")
             action("Waist up")
             action("After a delay")
@@ -213,11 +262,11 @@ class DeviceCaptureTest {
             action("After a duration")
             ui.onNode(hasSetTextAction()).performTextInput("three seconds")
             action("Apply")
-            action("Plan my shot")
+            action("Done")
             action("Start video timer")
             action("Cancel timer")
             action("Start video timer")
-            ui.waitUntil(90_000) { ui.onAllNodesWithText("Another take").fetchSemanticsNodes().isNotEmpty() }
+            waitFor(90_000) { ui.onAllNodesWithText("Another take").fetchSemanticsNodes().isNotEmpty() }
             val uri = (media(context) - before).single()
             val reader = MediaMetadataRetriever()
             try {
@@ -227,7 +276,7 @@ class DeviceCaptureTest {
                 assertNotNull(reader.getFrameAtTime(1_000_000,MediaMetadataRetriever.OPTION_CLOSEST_SYNC))
             } finally { reader.release() }
             action("Another take")
-            action("End session")
+            resetSession()
         } finally {
             archive.sessions().filter { it.id !in existing }.forEach { archive.delete(it.id) }
             archive.close()
@@ -238,23 +287,24 @@ class DeviceCaptureTest {
         val archive = SessionArchive(ui.activity.applicationContext)
         val existing = archive.sessions().map { it.id }.toSet()
         try {
-            action("Plan my shot")
+            action("Describe your shot")
             ui.onNode(hasSetTextAction()).performTextInput("Film my footwork and stop when the song ends")
             action("Apply")
             ui.onNode(hasText("When should recording stop?",substring = true)).assertExists()
             action("Skip")
             action("When to start")
             action("When framed")
-            action("Plan my shot")
+            action("Done")
             action("Wait for framing")
-            action("Back to setup")
-            action("Plan my shot")
+            action("Cancel")
+            action("Describe your shot")
             action("When to stop")
             action("Hold palm 3s")
             ui.onNode(hasText("Hold palm 3s to stop",substring = true)).assertExists()
             action("Undo")
             ui.onNode(hasText("Stop with button",substring = true)).assertExists()
-            action("End session")
+            action("Done")
+            resetSession()
         } finally {
             archive.sessions().filter { it.id !in existing }.forEach { archive.delete(it.id) }
             archive.close()
@@ -266,23 +316,23 @@ class DeviceCaptureTest {
         val archive = SessionArchive(context)
         val session = ui.runOnUiThread { androidx.lifecycle.ViewModelProvider(ui.activity)[SessionController::class.java] }
         try {
-            action("Plan my shot")
+            action("Describe your shot")
             ui.onNode(hasSetTextAction()).performTextInput("A warm product photo on a timer")
             action("Apply")
-            action("Plan my shot")
+            action("Done")
             action("Start photo timer")
             action("Cancel timer")
             assertNull(ui.runOnUiThread { session.studioPhoto })
             action("Start photo timer")
-            ui.waitUntil(90000) { ui.runOnUiThread { session.studioPhoto != null } }
+            waitFor(90000) { ui.runOnUiThread { session.studioPhoto != null } }
             val original = ui.runOnUiThread { session.studioPhoto!!.toString() }
-            ui.waitUntil(20000) { archive.sessions().any { row ->
+            waitFor(20000) { archive.sessions().any { row ->
                 val photos = archive.selectedPhotos(row.id)
                 photos.any { it.uri == original } && photos.any { it.reasonsJson?.contains("Warm") == true }
             } }
             val row = archive.sessions().single { archive.selectedPhotos(it.id).any { p -> p.uri == original } }
             assertEquals(2,archive.selectedPhotos(row.id).size)
-            action("End session")
+            resetSession()
             archive.delete(row.id)
         } finally { archive.close() }
     }
@@ -292,20 +342,20 @@ class DeviceCaptureTest {
         val archive = SessionArchive(context)
         val existing = archive.sessions().map { it.id }.toSet()
         try {
-            action("Plan my shot")
+            action("Describe your shot")
             ui.onNode(hasSetTextAction()).performTextInput("An original landscape product photo of my watch on a table")
             action("Apply")
-            ui.waitUntil(15000) { ui.onAllNodesWithText("Take photo").fetchSemanticsNodes().isNotEmpty() }
-            action("Plan my shot")
+            action("Done")
+            waitFor(60000) { ui.onAllNodesWithContentDescription("Take photo").fetchSemanticsNodes().isNotEmpty() }
             action("Select product")
-            ui.onNodeWithTag("mark-region").performScrollTo().performTouchInput {
+            ui.onNodeWithTag("mark-region").performTouchInput {
                 click(percentOffset(.35f,.32f)); click(percentOffset(.68f,.70f))
             }
             val session = ui.runOnUiThread { androidx.lifecycle.ViewModelProvider(ui.activity)[SessionController::class.java] }
-            ui.waitUntil(90000) { ui.runOnUiThread { session.latest?.objectBox != null } }
+            waitFor(90000) { ui.runOnUiThread { session.latest?.objectBox != null } }
             assertTrue(ui.runOnUiThread { session.latest?.pose == null && session.spec.tracksObject })
             action("Take photo")
-            ui.waitUntil(90000) { ui.runOnUiThread { session.studioPhoto != null } }
+            waitFor(90000) { ui.runOnUiThread { session.studioPhoto != null } }
             val saved = ui.runOnUiThread { session.studioPhoto!! }
             context.contentResolver.openInputStream(saved)!!.use { assertEquals(255,it.read()); assertEquals(216,it.read()) }
             val size = android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(context.contentResolver,saved)) { decoder,_,_ ->
@@ -314,9 +364,9 @@ class DeviceCaptureTest {
             try { assertTrue("Landscape JPEG in upright phone", size.width > size.height) } finally { size.recycle() }
             action("Video")
             action("Record video")
-            ui.waitUntil(60000) { ui.runOnUiThread { session.recordedMs >= 1200 } }
-            action("Stop take")
-            ui.waitUntil(60000) { ui.onAllNodesWithText("Another take").fetchSemanticsNodes().isNotEmpty() }
+            waitFor(60000) { ui.runOnUiThread { session.recordedMs >= 1200 } }
+            action("Stop recording")
+            waitFor(60000) { ui.onAllNodesWithText("Another take").fetchSemanticsNodes().isNotEmpty() }
             assertTrue(ui.runOnUiThread { session.report!!.issues.none { it.code == "LIMB_OUT" } })
         } finally {
             archive.sessions().filter { it.id !in existing }.forEach { archive.delete(it.id) }

@@ -121,6 +121,60 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
     var spec by mutableStateOf(defaultSpec(profile))
         private set
     private var device: DeviceProfile? = null
+    var reference by mutableStateOf<com.rehearsecam.perception.ShotReference?>(null)
+    var referenceRegion by mutableStateOf<NormRect?>(null)
+    var dualPreview by mutableStateOf(false)
+    var moveCheck by mutableStateOf("")
+    var checkingMovement by mutableStateOf(false)
+    internal var reviewedSpec = spec
+        private set
+    internal val savedVersions = androidx.compose.runtime.mutableStateMapOf<Version, SavedVersion>()
+    internal val versionErrors = androidx.compose.runtime.mutableStateMapOf<Version, String>()
+    internal var exportingVersion by mutableStateOf<Version?>(null)
+        private set
+    private var exportJob: kotlinx.coroutines.Job? = null
+    private var reviewAudio: java.util.NavigableMap<Long, AudioObs>? = null
+    private fun clearExports() {
+        exportJob?.cancel()
+        exportJob = null
+        exportingVersion = null
+        savedVersions.clear()
+        versionErrors.clear()
+        scannedMedia = null
+        scannedFrames = emptyList()
+        reviewAudio = null
+    }
+
+    internal fun saveVersions(context: android.content.Context, uri: android.net.Uri, report: TakeReport, versions: List<Version>) {
+        if (media != uri || exportJob?.isActive == true) return
+        exportJob = viewModelScope.launch {
+            try {
+                for (version in versions.filterNot(savedVersions::containsKey)) {
+                    exportingVersion = version
+                    versionErrors.remove(version)
+                    try { savedVersions[version] = makeVersion(context.applicationContext, this@SessionController, uri, report, version) }
+                    catch (c: kotlinx.coroutines.CancellationException) { throw c }
+                    catch (e: Exception) { versionErrors[version] = e.message ?: "Could not save this version." }
+                }
+            } finally { if (media == uri) exportingVersion = null }
+        }
+    }
+
+    private var scannedMedia: android.net.Uri? = null
+    private var scannedFrames = emptyList<FrameObs>()
+
+    internal suspend fun editFrames(context: android.content.Context, uri: android.net.Uri): Pair<List<FrameObs>, Long> {
+        if (reviewedFrames.any { it.pose != null || it.hands.isNotEmpty() || it.face != null || it.objectBox != null })
+            return reviewedFrames to firstCaptureOffsetNs
+        if (scannedMedia != uri) {
+            val decoded = com.rehearsecam.perception.scanRecordedSubjects(context, uri, reviewedSpec.objectRegion)
+            val sound = reviewAudio
+            scannedFrames = if (sound == null) decoded else decoded.map { it.copy(audio = sound.floorEntry(it.tNanos / 1_000_000)?.value) }
+            scannedMedia = uri
+        }
+        return scannedFrames to (scannedFrames.firstOrNull()?.tNanos ?: 0L)
+    }
+
     private var reviewedFrames: List<FrameObs> = emptyList()
     var regionToMark by mutableStateOf<String?>(null)
         private set
@@ -157,6 +211,13 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         reply("Undo", com.rehearsecam.director.ShotPlanner.describe(spec))
     }
     fun openCamera() { if (state == IDLE) state = SETUP }
+    /** Starting fresh from Settings keeps the bound camera and its capabilities. */
+    fun restartCamera(boundDevice: DeviceProfile?) {
+        finish()
+        openCamera()
+        boundDevice?.let { configure(it) }
+    }
+
     fun resetPlan() {
         val medium = spec.medium
         changeSpec(defaultSpec(profile).copy(medium=medium))
@@ -187,7 +248,8 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
     }
     fun markRegion(box: NormRect) {
         val label = regionToMark ?: return
-        if (state == SETUP) changeSpec(if (label == "product" && spec.tracksObject) spec.copy(objectRegion=box)
+        if (label == "reference subject" && state == SETUP) { referenceRegion = box; regionToMark = null; return }
+        if (state == SETUP) changeSpec(if ((label == "product" && spec.tracksObject || label == "table detail" && profile == Profile.COOKING)) spec.copy(objectRegion=box)
             else spec.copy(keepClear=spec.keepClear + (label to box)))
         regionToMark = null
     }
@@ -426,6 +488,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
             CAPTURE -> {
                 prompt = ""
                 closeGap()
+                reviewedSpec = spec
                 reviewedFrames = frames.toList()
                 val reviewed = engine.review(reviewedFrames).onVideoClock(firstCaptureOffsetNs)
                 if (!liveSupervision) gaps.add(Issue(0,takeTime(),"UNSUPERVISED_CAMERA",null,Priority.INFO))
@@ -453,10 +516,14 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
 
     fun recorded(uri: android.net.Uri, context: android.content.Context) {
         if (state != CAPTURE) return
+        clearExports()
         media = uri
+        val duration = recordedMs.takeIf { it > 0 } ?: takeTime()
+        val origin = (frames.firstOrNull()?.tNanos ?: 0L) - firstCaptureOffsetNs
+        frames.removeAll { it.tNanos - origin !in 0L..duration * 1_000_000L }
         advance()
-        val result = report ?: return
-        val duration = System.nanoTime() / 1_000_000 - recordingStart
+        val result = report?.withinClip(duration) ?: return
+        report = result
         archive?.submit { endTake(uri, result, duration) }
         val sessionId = id
         val captured = reviewedFrames
@@ -477,7 +544,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
                     "Recorded audio · peak window ${loudest.toInt()} dBFS · worst clipping ${"%.1f".format(clipped*100)}%"
                 }
                 fun currentReview() = media == uri && state == REVIEW && id == sessionId
-                if (currentReview()) audioSummary = summary
+                if (currentReview()) { audioSummary = summary; reviewAudio = windows }
                 if (captured.isEmpty()) return@launch
                 val origin = captured.first().tNanos
                 val enriched = captured.map { f ->
@@ -498,15 +565,22 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
                     } }
                     revised.copy(scores = revised.scores + ("speech_in_first_30_seconds" to if (speech) 1f else 0f))
                 } else revised
+                val bounded = finalReport.withinClip(info.durationMs)
                 if (currentReview()) {
                     reviewedFrames = enriched
-                    report = finalReport
+                    report = bounded
                 }
-                archive?.submit { reviseAudio(sessionId,uri,enriched,finalReport,offset) }
+                archive?.submit { reviseAudio(sessionId,uri,enriched,bounded,offset) }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { if (media == uri) audioSummary = "Recorded audio analysis unavailable" }
         }
     }
+
+    private fun TakeReport.withinClip(duration: Long) = copy(
+        inMs = inMs.coerceIn(0,duration), outMs = outMs.coerceIn(inMs.coerceIn(0,duration),duration),
+        issues = issues.filter { it.startMs <= duration && it.endMs >= 0 }.map {
+            it.copy(startMs = it.startMs.coerceIn(0,duration), endMs = it.endMs.coerceIn(0,duration))
+        })
 
     private fun TakeReport.onVideoClock(offsetNs: Long): TakeReport {
         val ms = offsetNs / 1_000_000
@@ -524,6 +598,13 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         id = java.util.UUID.randomUUID().toString()
         openedAtNs = System.nanoTime()
         reviewedFrames = emptyList()
+        clearExports()
+        reference = null
+        referenceRegion = null
+        dualPreview = false
+        checkingMovement = false
+        moveCheck = ""
+        orientationCuts = emptyList()
         latest = null
         regionToMark = null
         device = null

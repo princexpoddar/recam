@@ -58,6 +58,46 @@ class SessionControllerTest {
         assertEquals(listOf("feet"),session.spec.mustVisible)
     }
 
+    @Test fun editingTheNextShotKeepsThePreviousTakesExportFraming() {
+        val session = SessionController(FakeEngine())
+        session.openCamera()
+        session.configure(device)
+        val original = session.spec
+        assertTrue(session.armDirect())
+        session.startTake(true)
+        session.observe(frame(1))
+        session.advance()
+        session.advance()
+        session.changeSpec(original.copy(subject = Subject.OBJECT))
+        assertEquals(original, session.reviewedSpec)
+        assertTrue(session.spec.tracksObject)
+    }
+
+    @Test fun restartingFromSettingsKeepsTheBoundCameraAnalysing() {
+        val session = SessionController(FakeEngine())
+        session.openCamera()
+        session.configure(device)
+        session.observe(frame(1))
+        session.restartCamera(device)
+        assertEquals(SETUP, session.state)
+        assertNull(session.latest)
+        session.observe(frame(2))
+        assertEquals(frame(2), session.latest)
+    }
+
+    @Test fun realEngineArmsAfterARepeatableCentredRehearsal() {
+        val session = SessionController(com.rehearsecam.engine.DefaultEngine())
+        session.openCamera()
+        session.configure(device)
+        session.advance()
+        val pose = List(33) { i -> Lm(.45f + (i % 2)*.1f, .32f + i*.011f) }
+        repeat(2) { rehearsal ->
+            (0..30).forEach { i -> session.observe(frame(rehearsal*31 + i).copy(pose=pose)) }
+            session.advance()
+        }
+        assertEquals(ARMED, session.state)
+    }
+
     @Test fun verificationRejectsOnePoseAndTrackingGaps() {
         assertFalse(hasVerificationWindow(listOf(frame(0))))
         assertFalse(hasVerificationWindow((0..30).filterNot { it in 10..20 }.map(::frame)))

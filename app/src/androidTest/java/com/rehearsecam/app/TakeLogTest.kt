@@ -29,6 +29,7 @@ class TakeLogTest {
                     val offset = 200_000_000L
                     archive.frame(obs.copy(tNanos=start),decision,offset)
                     archive.frame(obs.copy(tNanos=start+3_000_000_000L-offset),decision,3_000_000_000L)
+                    archive.frame(obs.copy(tNanos=start+5_000_000_000L),decision,5_000_000_000L)
                     val uri = requireNotNull(context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                         ContentValues().apply {
                             put(MediaStore.MediaColumns.DISPLAY_NAME,"take-log-$id-$index.mp4")

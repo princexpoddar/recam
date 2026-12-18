@@ -48,7 +48,7 @@ internal class CameraEnv(
 /** The pose score that counts as matched and starts the hold before the shutter fires. */
 private const val POSE_SHOOT_SCORE = 82
 
-internal enum class CameraSheet { PLAN, SETTINGS, STUDIO, CHECKS }
+internal enum class CameraSheet { PLAN, SETTINGS, STUDIO, CHECKS, CREATIVE }
 
 internal class CameraControls(private val scope: kotlinx.coroutines.CoroutineScope) {
     var dictate: (() -> Unit)? by mutableStateOf(null)
@@ -56,6 +56,7 @@ internal class CameraControls(private val scope: kotlinx.coroutines.CoroutineSco
     var say: ((Utterance) -> Unit)? = null
     var camera by mutableStateOf<DeviceCamera?>(null)
     val ready get() = camera != null
+    var cameraPermitted by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var preflightOk by mutableStateOf(false)
     var message by mutableStateOf("")
@@ -181,6 +182,11 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, m
     } }
     var permitted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context,
         Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
+    var requested by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val lifecycleState by owner.lifecycle.currentStateFlow.collectAsState()
+    LaunchedEffect(lifecycleState) { if (lifecycleState == androidx.lifecycle.Lifecycle.State.RESUMED)
+        permitted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED }
+    SideEffect { controls.cameraPermitted = permitted }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         permitted = it[Manifest.permission.CAMERA] == true
     }
@@ -189,8 +195,12 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, m
             IconTile(androidx.compose.material.icons.Icons.Outlined.Videocam)
             Text("Camera access", style = MaterialTheme.typography.titleMedium, color = Tokens.fg)
             Lede("Solake watches the preview on this phone to frame and guide the shot. Nothing leaves the device.")
-            PrimaryButton("Allow camera and microphone",
-                { request.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) })
+            val settings = requested && (context as? android.app.Activity)?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) == false
+            PrimaryButton(if (settings) "Open app settings" else "Allow camera and microphone", {
+                if (settings) context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package",context.packageName,null)))
+                else { requested = true; request.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) }
+            })
         } }
         return
     }
@@ -215,7 +225,9 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, m
     SideEffect {
         perception.state = stage
         perception.profile = session.profile
-        perception.objectRegion = session.spec.objectRegion.takeIf { session.spec.tracksObject }
+        perception.studioPreview = (session.dualPreview || session.reference != null) && stage in listOf(SessionState.SETUP, SessionState.REHEARSAL) && !thermal.poseOnly
+        perception.objectRegion = session.spec.objectRegion.takeIf { session.spec.tracksObject || session.profile == Profile.COOKING }
+            ?: session.referenceRegion.takeIf { session.reference != null }
         perception.objectOnly = session.spec.subject == Subject.OBJECT
         perception.watchGestures = controls.waiting == VideoStart.THUMB ||
             stage == SessionState.CAPTURE && session.spec.videoStop == VideoStop.PALM
@@ -268,7 +280,8 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, m
     LaunchedEffect(perception, voice) {
         var firstNs = 0L
         var poseHeldNs = 0L
-        var poseShotNs = 0L
+        var poseShot = false
+        var lastGuide: String? = null
         var poseTipNs = 0L
         var issueNs = 0L
         var hadIssue = false
@@ -289,7 +302,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, m
             val visual = session.profile == Profile.SIGN
             val decision = session.decision
             if (!controls.busy) decision?.camera?.forEach { commands.trySend(session.revision to it) }
-            if (!session.plannerOpen && !controls.busy && controls.ready && !session.spec.isPhoto) {
+            if (controls.sheet == null && !session.plannerOpen && !controls.busy && controls.ready && !session.spec.isPhoto) {
                 val signal = controls.cues.update(session.state, controls.waiting, session.spec.videoStop,
                     frame, decision?.framingReady == true)
                 controls.palmSeconds = controls.cues.palmSeconds
@@ -299,11 +312,11 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, m
                     CaptureCues.Signal.NONE -> Unit
                 }
             } else controls.cues.reset()
-            if (session.spec.isPhoto && !session.plannerOpen && session.spec.trigger == Trigger.MANUAL &&
+            if (controls.sheet == null && session.profile != Profile.SIGN && controls.pose == null && session.spec.isPhoto && !session.plannerOpen && session.spec.trigger == Trigger.MANUAL &&
                 frame.freshHands && hold.update(frame.hands,frame.tNanos) == Gesture.VICTORY)
                 dispatch(Command.Photos(session.spec.count),session,controls,scope)
-            if (decision?.fireShutter == true && session.state == SessionState.ARMED && session.spec.isPhoto && !session.plannerOpen) dispatch(Command.Photos(session.spec.count),session,controls,scope)
-            if (!quietTake && !visual && session.spec.guidance == Guidance.SPOKEN && !session.plannerOpen) decision?.utterances?.filter {
+            if (controls.sheet == null && decision?.fireShutter == true && session.state == SessionState.ARMED && session.spec.isPhoto && !session.plannerOpen) dispatch(Command.Photos(session.spec.count),session,controls,scope)
+            if (controls.sheet == null && !quietTake && !visual && session.spec.guidance == Guidance.SPOKEN && !session.plannerOpen) decision?.utterances?.filter {
                 (!perception.thermal.poseOnly || it.priority == Priority.CRITICAL) && !(session.state == SessionState.SETUP && it.findingCode == "SUBJECT_LOST")
             }?.forEach(voice::speak)
             // Say so when a problem the person was told about is fixed, so the guidance doesn't only nag.
@@ -317,17 +330,20 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, m
             }
             // Pose guide: score the live pose against the outline, nudge, and shoot once it's held.
             val guide = com.rehearsecam.perception.PoseGuide.byId(controls.pose)?.takeIf { session.spec.isPhoto }
+            if (lastGuide != controls.pose || guide == null) poseShot = false
+            lastGuide = controls.pose
             if (guide == null) { controls.poseMatch = null; poseHeldNs = 0L } else {
                 val match = com.rehearsecam.perception.PoseGuide.match(guide, frame.pose, controls.poseAspect)
                 controls.poseMatch = match
-                val canShoot = stageNow in listOf(SessionState.SETUP, SessionState.ARMED) && !controls.busy && controls.ready &&
+                if (match == null || match.score < POSE_SHOOT_SCORE - 8) poseShot = false
+                val canShoot = stageNow in listOf(SessionState.SETUP, SessionState.ARMED) && session.spec.trigger == Trigger.MANUAL && !controls.busy && controls.ready &&
                     !session.plannerOpen && controls.countdown == 0 && controls.sheet == null
-                if (match != null && match.score >= POSE_SHOOT_SCORE && canShoot) {
+                if (match != null && match.score >= POSE_SHOOT_SCORE && canShoot && !poseShot) {
                     if (poseHeldNs == 0L) {
                         poseHeldNs = frame.tNanos
                         controls.say?.invoke(Utterance("Lovely. Hold it.", Priority.GUIDANCE, "POSE_MATCH"))
-                    } else if (frame.tNanos - poseHeldNs > 900_000_000L && frame.tNanos - poseShotNs > 5_000_000_000L) {
-                        poseShotNs = frame.tNanos; poseHeldNs = 0L
+                    } else if (frame.tNanos - poseHeldNs > 900_000_000L) {
+                        poseShot = true; poseHeldNs = 0L
                         dispatch(Command.Photos(session.spec.count), session, controls, scope)
                     }
                 } else {
@@ -381,10 +397,14 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, m
     val cropPortrait = (!session.spec.landscape).takeIf { session.spec.fixedOrientation }
     SideEffect { controls.caption = caption }
     Box(modifier.background(Tokens.well)) {
-        Box(Modifier.align(Alignment.TopCenter).padding(top = topInset).fillMaxWidth()
+        Box(Modifier.align(Alignment.TopCenter).padding(top = topInset)
             .aspectRatio(if (cropPortrait ?: portrait) 9f/16 else 16f/9)
             .background(if (fill) Tokens.fill else Tokens.well)) {
         AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            SideEffect { controls.poseAspect = maxWidth.value / maxHeight.value }
+            StudioOverlay(session, perception, observation)
+        }
         controls.pose?.takeIf { session.spec.isPhoto }?.let { id -> PoseOutline(id, observation, controls) }
         if (debug || session.spec.tracksObject) LandmarkOverlay(if (session.spec.tracksObject) observation?.copy(pose=null,hands=emptyList(),face=null) else observation, session.decision)
         if (stage == SessionState.SETUP) KeepClearOverlay(session,observation?.frontCamera == true)

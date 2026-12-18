@@ -28,10 +28,17 @@ Solake checks the **widest move** while there’s still time to change the shot.
 ## Try it on a phone
 
 1. Open the camera and choose **Photo** or **Video**. Tap the shutter once the preview is ready.
-2. Open **Plan my shot**. Try “Film my footwork. Start in five seconds and record for thirty seconds.” Or tap **Guide me** to choose framing, start and stop one at a time. Tap **Skip** to keep a setting.
+2. Open **Describe your shot**. Try “Film my footwork. Start in five seconds and record for thirty seconds.” Or tap **Guide me** to choose framing, start and stop one at a time. Tap **Skip** to keep a setting.
 3. For a tabletop photo, try “Three photos of my watch with no filter.” Tap the watch in the preview to track it. Pick a timer or **When ready** under **Shot options** for hands-free capture.
 4. For a moving shot, **Rehearse** checks your widest move before recording. You can also record immediately. Use **Guidance** to choose visual, spoken or quiet directions.
 5. Review clips in **Moments to check**. Photos appear in **Photo studio**. A requested filter saves an edited copy alongside the original.
+
+### Make several cuts from one take
+
+- Open **Studio tools** and turn on **Preview both formats**. Hold the phone the way you want the original to look. **Check my widest move** gives you five seconds to see whether the tracked subject fits both crops.
+- Choose a reference photo or video to overlay its composition. Video guides loop up to eight frames from the first 12 seconds. Match a person by position and size, or mark the same object in both shots. **Match reference zoom** adjusts the lens once.
+- After recording, **Make creator pack** saves a landscape version, a vertical version, a short promo and a cover. A matching original counts as one version. When the tracked subject cannot fit a crop, Solake adds borders to keep the full shot.
+- **Footwork close-up** follows visible feet. **Studio edit** switches between a face, moving hands and a marked table detail. In Tabletop video mode, use **Mark ingredient or dish** before recording. Both edits return to the wide view where tracking drops.
 
 <details open>
 <summary><strong>See the Android screens</strong></summary>
@@ -110,7 +117,7 @@ On macOS or Linux, use `./gradlew :app:installDebug`. Grant camera access and en
 .\gradlew.bat :contracts:test :engine:api:test :engine:compose:test :engine:core:test :engine:framing:test :engine:grammar:test :engine:harness:test :engine:reframe:test :engine:rehearsal:test :engine:review:test testDebugUnitTest
 ```
 
-The JVM and Android debug unit suites cover camera, speech and framing behavior, including Compose screenshots. The [harness](engine/harness) provides 19 scripted scenarios. For a connected phone or emulator, use `.\gradlew.bat :app:connectedDebugAndroidTest`. The [capture test](app/src/androidTest/java/com/rehearsecam/app/DeviceCaptureTest.kt) injects a centred pose for verification and exercises recording, playback and both exports.
+The JVM and Android debug unit suites cover camera, speech and framing behavior, including Compose screenshots. The [harness](engine/harness) provides 19 scripted scenarios. For a connected phone or emulator, use `.\gradlew.bat :app:connectedDebugAndroidTest`. The [capture test](app/src/androidTest/java/com/rehearsecam/app/DeviceCaptureTest.kt) rehearses with the live camera, records through the skip path in an empty scene, then verifies playback and exports. A separate regression test repeats a centred pose through the framing engine and verifies that recording arms. The [studio media test](app/src/androidTest/java/com/rehearsecam/app/StudioMediaTest.kt) checks reference loading, covers and video crops. To run its footwork and studio-edit case, place a short, full-body dance clip at `Android/data/com.rehearsecam.app/files/solake-studio-source.mp4` on the test device.
 
 </details>
 

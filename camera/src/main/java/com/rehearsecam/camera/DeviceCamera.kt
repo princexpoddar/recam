@@ -307,7 +307,11 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
                     val timedEnd = limitSeconds != null && event.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED &&
                         event.recordingStats.numBytesRecorded > 0 && event.outputResults.outputUri != Uri.EMPTY
                     if (event.hasError() && !timedEnd) onFinish(null, "Recording failed (${event.error})")
-                    else onFinish(event.outputResults.outputUri, null)
+                    else {
+                        onProgress(event.recordingStats.recordedDurationNanos / 1_000_000,
+                            event.recordingStats.numBytesRecorded, null)
+                        onFinish(event.outputResults.outputUri, null)
+                    }
                 }
             }
         }

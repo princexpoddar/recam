@@ -51,11 +51,16 @@ suspend fun videoInfo(context: Context, source: Uri): VideoInfo = withContext(Di
         } finally { reader.release() }
     }
 suspend fun exportTake(context: Context, source: Uri, report: TakeReport, aspect: Aspect,
+    solve: (Aspect, Int, Int) -> List<CropKey>): Uri =
+    exportVersion(context, source, report, aspect, "Reframe", solve = solve)
+
+suspend fun exportVersion(context: Context, source: Uri, report: TakeReport, aspect: Aspect,
+    name: String, fitWholeFrame: Boolean = false, nativeAspect: Boolean = false,
     solve: (Aspect, Int, Int) -> List<CropKey>): Uri {
     val (width,height,duration) = videoInfo(context, source)
     val landscape = aspect == Aspect.LANDSCAPE_16_9
-    val outputWidth = if (landscape) 1920 else 1080
-    val outputHeight = if (landscape) 1080 else 1920
+    val outputWidth = if (nativeAspect) width / 2 * 2 else if (landscape) 1920 else 1080
+    val outputHeight = if (nativeAspect) height / 2 * 2 else if (landscape) 1080 else 1920
     val ratio = outputWidth.toFloat()/outputHeight/(width.toFloat()/height)
     val keys = withContext(Dispatchers.Default) { solve(aspect,width,height) }.ifEmpty {
         listOf(CropKey(0,.5f,.5f,minOf(1f,ratio),minOf(1f,1f/ratio),0f))
@@ -63,9 +68,11 @@ suspend fun exportTake(context: Context, source: Uri, report: TakeReport, aspect
     val start = report.inMs.coerceIn(0,(duration-1).coerceAtLeast(0))
     val end = report.outMs.takeIf { it > start }?.coerceAtMost(duration) ?: duration
     val clip = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()
+    val effects = if (fitWholeFrame) listOf(Presentation.createForWidthAndHeight(outputWidth, outputHeight,
+        Presentation.LAYOUT_SCALE_TO_FIT)) else listOf(CropMotion(keys,start,width.toFloat()/height),
+            Presentation.createForWidthAndHeight(outputWidth,outputHeight,Presentation.LAYOUT_STRETCH_TO_FIT))
     val edited = EditedMediaItem.Builder(MediaItem.Builder().setUri(source).setClippingConfiguration(clip).build())
-        .setEffects(Effects(emptyList(),listOf(CropMotion(keys,start,width.toFloat()/height),
-            Presentation.createForWidthAndHeight(outputWidth,outputHeight,Presentation.LAYOUT_STRETCH_TO_FIT)))).build()
+        .setEffects(Effects(emptyList(), effects)).build()
     val file = File.createTempFile("reframe-", ".mp4", context.cacheDir)
     try {
         withContext(Dispatchers.Main.immediate) {
@@ -85,7 +92,7 @@ suspend fun exportTake(context: Context, source: Uri, report: TakeReport, aspect
         return withContext(Dispatchers.IO) {
             val resolver = context.contentResolver
             val values = ContentValues().apply {
-                put(MediaStore.Video.Media.DISPLAY_NAME,"Reframe-${System.currentTimeMillis()}.mp4")
+                put(MediaStore.Video.Media.DISPLAY_NAME,"$name-${System.currentTimeMillis()}.mp4")
                 put(MediaStore.Video.Media.MIME_TYPE,"video/mp4")
                 put(MediaStore.Video.Media.RELATIVE_PATH,"Movies/Solake/Exports")
                 put(MediaStore.Video.Media.IS_PENDING,1)

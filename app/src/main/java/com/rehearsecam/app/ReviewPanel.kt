@@ -67,6 +67,8 @@ internal fun ReviewPanel(session: SessionController, report: TakeReport, summari
         }, Modifier.height(32.dp), color = Tokens.brand, icon = Icons.Outlined.AutoAwesome, inline = true)
     }
 
+    if (uri != null) StudioExports(session, uri, report)
+
     if (report.scores.isNotEmpty()) GlassCard {
         SectionHeader("Scores", "${report.scores.size} measures")
         report.scores.forEach { (key,value) -> ScoreRow(humanize(key), value) }
@@ -100,7 +102,7 @@ internal fun ReviewPanel(session: SessionController, report: TakeReport, summari
                     status = "Exporting"
                     scope.launch {
                         try {
-                            exportTake(context,uri,report,aspect,session::crops)
+                            exportTake(context,uri,report,aspect,solve = session::crops)
                             status = "Saved to Movies/Solake/Exports"
                         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                         catch (e: Exception) { status = e.message ?: "Export failed" }

@@ -51,16 +51,29 @@ internal fun CameraScreen(session: SessionController, controls: CameraControls, 
     planShot: (String) -> Unit, submit: (String) -> Unit, heard: (String) -> Unit, setLevel: (LevelMode) -> Unit) {
     val stage = session.state
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        CameraPanel(controls, session, Modifier.fillMaxSize(), topInset = statusTop + TopBarHeight) { env ->
-            CameraSheets(session, controls, scope, env, planShot, submit, setLevel)
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+        val sideControls = maxWidth > maxHeight
+        val rail = if (sideControls) (maxWidth * .42f).coerceAtMost(360.dp) else 0.dp
+        Box(Modifier.fillMaxSize().padding(end = rail)) {
+            CameraPanel(controls, session, Modifier.fillMaxSize(), topInset = statusTop + TopBarHeight) { env ->
+                CameraSheets(session, controls, scope, env, planShot, submit, setLevel)
+            }
+            val marking = session.regionToMark
+            if (controls.cameraPermitted && marking == null) TopBar(session, controls, Modifier.align(Alignment.TopCenter).statusBarsPadding())
+            if (marking != null) Row(Modifier.align(Alignment.TopCenter).statusBarsPadding().height(TopBarHeight),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Tap two corners of the $marking", color = Tokens.onScrim)
+                Chip("Cancel", Icons.Outlined.Close) { session.cancelRegion() }
+            }
+            Toast(controls, Modifier.align(Alignment.TopCenter).padding(top = statusTop + TopBarHeight + 12.dp))
+            PoseScore(session, controls, Modifier.align(Alignment.TopCenter).padding(top = statusTop + TopBarHeight + 52.dp))
         }
-        TopBar(session, controls, Modifier.align(Alignment.TopCenter).statusBarsPadding())
-        Toast(controls, Modifier.align(Alignment.TopCenter).padding(top = statusTop + TopBarHeight + 12.dp))
-        PoseScore(session, controls, Modifier.align(Alignment.TopCenter).padding(top = statusTop + TopBarHeight + 52.dp))
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
+        val placement = if (sideControls) Modifier.align(Alignment.CenterEnd).width(rail)
+            .safeDrawingPadding().verticalScroll(rememberScrollState()) else
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
+        if (controls.cameraPermitted && session.regionToMark == null) Column(placement) {
             Direction(session, controls)
-            if (controls.poseStrip && session.spec.isPhoto && session.state in listOf(SETUP, ARMED)) PosePicker(controls)
+            if (controls.poseStrip && session.spec.isPhoto && stage in listOf(SETUP, ARMED)) PosePicker(controls)
             StageActions(session, controls, scope)
             ControlBand(session, controls, scope, videoAction)
         }
@@ -243,6 +256,7 @@ private fun StageActions(session: SessionController, controls: CameraControls, s
                     Chip("Tap two corners of the $marking", Icons.Outlined.TouchApp) {}
                     Chip("Cancel", Icons.Outlined.Close) { session.cancelRegion() }
                 } else {
+                    Chip("Studio tools", Icons.Outlined.AutoAwesome) { controls.sheet = CameraSheet.CREATIVE }
                     Chip("Describe your shot", Icons.Outlined.ChatBubbleOutline) { session.showPlanner(true) }
                     if (!spec.isPhoto && !spec.tracksObject) Chip("Rehearse", Icons.AutoMirrored.Outlined.DirectionsRun) { session.advance() }
                     if (spec.tracksObject) Chip(if (spec.objectRegion == null) "Select product" else "Reselect product", Icons.Outlined.CropFree) {
@@ -328,6 +342,7 @@ private fun ControlBand(session: SessionController, controls: CameraControls, sc
                     val device = controls.camera ?: return@RoundIcon
                     cameraAction(controls, scope) {
                         device.switchLens()
+                        session.referenceRegion = null
                         session.changeSpec(session.spec.copy(objectRegion = null))
                         session.configure(device.profile)
                     }
@@ -437,8 +452,10 @@ private fun CameraSheets(session: SessionController, controls: CameraControls, s
         Caption("Say or type what you're filming. Solake sets the framing, timer and stop for you.")
         PlanContent(session, controls, planShot)
         Caption(ShotPlanner.describe(session.spec))
+        OutlineButton(session.regionToMark?.let { "Mark $it in camera" } ?: "Done", { session.showPlanner(false) })
     }
     when (controls.sheet) {
+        CameraSheet.CREATIVE -> Sheet({ controls.sheet = null }) { StudioTools(session, controls, env.device) }
         CameraSheet.SETTINGS -> Sheet({ controls.sheet = null }) {
             Text("Settings", style = MaterialTheme.typography.titleLarge, color = Tokens.fg)
             SheetSection("Shot") { ShotOptionsContent(session) }
@@ -451,10 +468,17 @@ private fun CameraSheets(session: SessionController, controls: CameraControls, s
                 Segmented(Lang.entries, session.language, { if (it == Lang.HI) "हिन्दी" else "English" }, { session.language = it })
             }
             if (session.profile == Profile.TALK) ScriptField(session)
-            SheetSection("Voice") { VoiceSettings(controls, submit) }
+            SheetSection("Voice") { VoiceSettings(controls) { command -> controls.sheet = null; submit(command) } }
             SheetSection("Camera") { CameraTools(session, controls, scope, env) }
             session.archive?.let { SheetSection("Saved sessions") { ArchivePanel(it, session::rankTakes) } }
-            GhostButton("Start a new session", { controls.sheet = null; session.finish(); session.openCamera() })
+            OutlineButton("Close settings", { controls.sheet = null })
+            GhostButton("Start a new session", {
+                controls.clearStart()
+                controls.pose = null
+                controls.poseStrip = false
+                controls.sheet = null
+                session.restartCamera(controls.camera?.profile)
+            }, enabled = !controls.busy)
         }
         CameraSheet.STUDIO -> session.studioPhoto?.let { uri ->
             Sheet({ controls.sheet = null }) {
@@ -510,8 +534,12 @@ private fun VoiceSettings(controls: CameraControls, submit: (String) -> Unit) {
             context.getSharedPreferences("camera-guidance", android.content.Context.MODE_PRIVATE).edit().putBoolean("hands-free", it).apply()
         }
     }
-    Caption(if (controls.handsFree) "Listening. Say \"rehearse\", \"check\", \"start\" or \"take three photos\" in English or Hindi"
-        else "Hold a volume or headset button to speak a command")
+    Caption(when {
+        controls.listening -> "Listening. Release the button to finish."
+        controls.preparingVoice -> "Preparing offline voice…"
+        controls.handsFree -> "Listening for commands. Say “rehearse”, “check”, “start” or “take three photos”."
+        else -> "Hold a volume or headset button to speak a command"
+    })
     var command by remember { mutableStateOf("") }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(command, { command = it }, Modifier.weight(1f), placeholder = { Text("Type a command") }, singleLine = true,

@@ -40,6 +40,7 @@ internal fun ShotMode.startsAsPhoto(current: Boolean) = when (this) { ShotMode.S
 /** [spec] switched to [mode] and [photo] or video, keeping the user's other choices where the profile allows. */
 internal fun ShotSpec.inMode(mode: ShotMode, photo: Boolean): ShotSpec {
     val next = copy(medium = if (photo) Medium.PHOTO else Medium.VIDEO)
+    if (mode == ShotMode.TABLETOP && !photo && this.profile == Profile.PRODUCT && objectRegion != null) return next
     val profile = ShotMode.profile(mode, photo)
     if (profile == this.profile) return next
     val moved = ShotPlanner.scene(next, profile)

@@ -21,6 +21,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 class FramePerception(private val context: Context) : AutoCloseable {
     @Volatile var state = SessionState.IDLE
     @Volatile var objectRegion: NormRect? = null
+    @Volatile var studioPreview = false
+    val studioImage = kotlinx.coroutines.flow.MutableStateFlow<Bitmap?>(null)
+    private var lastStudioImageMs = -1000L
     @Volatile var objectOnly = false
     @Volatile var watchGestures = false
     private val productTracker = ProductTracker()
@@ -79,6 +82,7 @@ class FramePerception(private val context: Context) : AutoCloseable {
         if (stage == SessionState.IDLE || stage == SessionState.REVIEW) return
         val time = image.imageInfo.timestamp / 1_000_000
         val schedule = thermal
+        if (!studioPreview && studioImage.value != null) studioImage.value = null
         if (schedule.maxHz == 0 || lastAnalysis >= 0 && (time-lastAnalysis)*schedule.maxHz < 1000) return
         lastAnalysis = time
         // Preflight uses exposure, sharpness and motion. Let speech finish its cold start
@@ -106,6 +110,13 @@ class FramePerception(private val context: Context) : AutoCloseable {
         val crop = image.cropRect
         val matrix = Matrix().apply { postRotate(image.imageInfo.rotationDegrees.toFloat()) }
         val upright = Bitmap.createBitmap(raw, crop.left, crop.top, crop.width(), crop.height(), matrix, false)
+        if (studioPreview && time - lastStudioImageMs >= 250) {
+            val scale = minOf(1f, 256f / maxOf(upright.width, upright.height))
+            val small = Bitmap.createScaledBitmap(upright, maxOf(1, (scale * upright.width).toInt()),
+                maxOf(1, (scale * upright.height).toInt()), true)
+            studioImage.value = if (small === upright) upright.copy(Bitmap.Config.ARGB_8888, false) else small
+            lastStudioImageMs = time
+        } else if (!studioPreview) studioImage.value = null
         val mp = BitmapImageBuilder(upright).build()
         try {
             val product = productTracker.update(upright, objectRegion)
@@ -198,6 +209,7 @@ class FramePerception(private val context: Context) : AutoCloseable {
         if (handTask.isInitialized()) handTask.value.close()
         if (faceTask.isInitialized()) faceTask.value.close()
         if (segmenter.isInitialized()) segmenter.value.close()
+        studioImage.value = null
         imu.close()
     }
 }
