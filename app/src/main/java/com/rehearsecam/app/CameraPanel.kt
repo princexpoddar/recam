@@ -311,7 +311,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, m
             if (decision?.utterances?.any { it.priority != Priority.INFO } == true) hadIssue = true
             if (decision?.findings?.any { it.severity != Priority.INFO } == true) issueNs = frame.tNanos
             else if (hadIssue && frame.tNanos - issueNs > 1_500_000_000L &&
-                stageNow in listOf(SessionState.SETUP, SessionState.ARMED, SessionState.REHEARSAL) && controls.pose == null) {
+                stageNow in listOf(SessionState.SETUP, SessionState.ARMED, SessionState.REHEARSAL) && controls.pose == null && !session.sceneOnly) {
                 hadIssue = false
                 controls.say?.invoke(Utterance("That's it. Hold right there.", Priority.GUIDANCE, "PRAISE"))
             }

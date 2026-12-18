@@ -22,8 +22,11 @@ internal fun ShotOptions(session: SessionController) {
 internal fun ColumnScope.ShotOptionsContent(session: SessionController) {
     run {
         val s = session.spec
-        Choice("Scene", session.profile.name.lowercase(), Profile.entries.map { it.name.lowercase() }) { name ->
-            name?.let { session.changeSpec(ShotPlanner.scene(s, Profile.valueOf(it.uppercase()))) }
+        Choice("Mode", ShotMode.of(s, session.sceneMode).label, ShotMode.entries.map { it.label }) { label ->
+            ShotMode.entries.firstOrNull { it.label == label }?.let { mode ->
+                session.sceneMode = mode == ShotMode.SCENE
+                session.changeSpec(s.inMode(mode, photo = mode.startsAsPhoto(s.isPhoto)))
+            }
         }
         if (s.profile == Profile.PRODUCT) {
             Choice("Product framing", s.productView, listOf("whole item","detail","flat lay")) { session.changeSpec(s.copy(productView=it ?: "whole item")) }

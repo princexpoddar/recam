@@ -105,6 +105,13 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         private set
     var decision by mutableStateOf<FrameDecision?>(null)
         private set
+    /** True while a photo has nobody in frame: the shot is the scene, so person coaching stays quiet. */
+    var sceneOnly by mutableStateOf(false)
+        private set
+    private var personSeenNs = 0L
+    /** The user picked the Scene mode: no person coaching at all, not only once nobody is seen. */
+    var sceneMode by mutableStateOf(false)
+    private var sceneSteadyNs = 0L
     var plan by mutableStateOf<FramingPlan?>(null)
         private set
     private val frames = mutableListOf<FrameObs>()
@@ -327,7 +334,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         if (device == null) return
         lastFrameArrivalNs = System.nanoTime()
         latest = frame
-        val result = engine.onFrame(frame, state)
+        val result = sceneFilter(frame, engine.onFrame(frame, state))
         decision = result
         if (decisionPromptCode != null && result.findings.none { it.code == decisionPromptCode }) { prompt = ""; decisionPromptCode = null }
         result.utterances.firstOrNull()?.let { prompt = it.text; decisionPromptCode = it.findingCode }
@@ -340,6 +347,35 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         } else null
         if (archiveStarted) archive?.submit { frame(frame, result, captureNs) }
         if (state == REHEARSAL || state == CAPTURE) frames.add(frame)
+    }
+
+    /**
+     * A photo with nobody in it is a scene, not a portrait: once no face or shoulders have been seen for a moment,
+     * drop the person coaching (limbs, stepping, distance, pose, auto zoom) and keep the camera advice that still
+     * applies. "Shoot when ready" then fires once the phone is level and steady.
+     */
+    private fun sceneFilter(frame: FrameObs, raw: FrameDecision): FrameDecision {
+        val photo = spec.isPhoto && !spec.tracksObject && state in listOf(SETUP, ARMED)
+        if (!photo) { sceneOnly = false; personSeenNs = 0L; return raw }
+        if (personInFrame(frame) || personSeenNs == 0L) personSeenNs = frame.tNanos
+        val scene = sceneMode && profile == Profile.TRAVEL || frame.tNanos - personSeenNs > SCENE_AFTER_NS
+        if (scene != sceneOnly) sceneOnly = scene
+        if (!scene) { sceneSteadyNs = 0L; return raw }
+        val findings = raw.findings.filter { it.code in SCENE_CODES }
+        val settled = findings.none { it.severity != Priority.INFO }
+        if (!settled || sceneSteadyNs == 0L) sceneSteadyNs = if (settled) frame.tNanos else 0L
+        val fire = raw.fireShutter || state == ARMED && spec.trigger == Trigger.WHEN_READY && settled &&
+            sceneSteadyNs != 0L && frame.tNanos - sceneSteadyNs > SCENE_STEADY_NS
+        return raw.copy(findings = findings, utterances = raw.utterances.filter { it.findingCode in SCENE_CODES },
+            camera = emptyList(), fireShutter = fire, framingReady = settled)
+    }
+
+    private fun personInFrame(frame: FrameObs): Boolean {
+        if (frame.face != null) return true
+        val pose = frame.pose ?: return false
+        if (pose.size < 25) return false
+        val shoulders = pose[11].visibility >= .6f && pose[12].visibility >= .6f
+        return shoulders && (pose[0].visibility >= .6f || pose[23].visibility >= .6f || pose[24].visibility >= .6f)
     }
 
     fun startTake(supervised: Boolean) {
@@ -510,3 +546,10 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         prompt = ""
     }
 }
+
+/** No person for this long turns a photo into a scene shot. */
+private const val SCENE_AFTER_NS = 1_200_000_000L
+/** How long a scene must stay level and steady before "shoot when ready" fires. */
+private const val SCENE_STEADY_NS = 1_000_000_000L
+/** Advice that still applies to a photo of a scene: the phone, the light and the lens, never the person. */
+private val SCENE_CODES = setOf("TILT", "PHONE_MOVED", "COLOUR_CAST", "LOW_LIGHT", "WIPE_LENS", "COUNTDOWN")

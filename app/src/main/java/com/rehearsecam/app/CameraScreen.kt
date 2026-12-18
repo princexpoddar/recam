@@ -101,7 +101,7 @@ private fun TopBar(session: SessionController, controls: CameraControls, modifie
                 session.changeSpec(spec.copy(guidance = next))
                 controls.message = when (next) { Guidance.SPOKEN -> "Spoken directions"; Guidance.VISUAL -> "On-screen directions"; Guidance.QUIET -> "Directions off" }
             }
-            if (spec.isPhoto) BarIcon(Icons.Outlined.AccessibilityNew, if (controls.pose != null) "Pose guide on" else "Pose guide",
+            if (spec.isPhoto && !(session.sceneMode && spec.profile == Profile.TRAVEL)) BarIcon(Icons.Outlined.AccessibilityNew, if (controls.pose != null) "Pose guide on" else "Pose guide",
                 on = controls.pose != null || controls.poseStrip, enabled = stage in listOf(SETUP, ARMED)) {
                 controls.poseStrip = !controls.poseStrip
             }
@@ -129,6 +129,7 @@ private fun TopBar(session: SessionController, controls: CameraControls, modifie
                 stage == PREFLIGHT -> "Checks"
                 stage == REHEARSAL -> "Rehearsal"
                 stage == ARMED -> "Ready"
+                session.sceneOnly -> "Scene"
                 else -> "Live"
             }, style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"), color = if (stage == CAPTURE) Color.Black else Tokens.onScrim)
         }
@@ -279,13 +280,18 @@ private fun ControlBand(session: SessionController, controls: CameraControls, sc
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (!capture) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             MediumSwitch(spec.isPhoto, enabled = stage == SETUP && !controls.busy) { photo ->
-                session.changeSpec(spec.copy(medium = if (photo) Medium.PHOTO else Medium.VIDEO))
+                // Scene is a photo mode; switching it to video films the full body instead.
+                val mode = ShotMode.of(spec, session.sceneMode).let { if (!photo && it == ShotMode.SCENE) ShotMode.FULL_BODY else it }
+                if (mode != ShotMode.SCENE) session.sceneMode = false
+                session.changeSpec(spec.inMode(mode, photo))
             }
             Spacer(Modifier.weight(1f))
             ZoomPills(session, controls, scope)
         }
-        if (!capture) ScenePicker(session.profile, enabled = stage == SETUP && !controls.busy) { profile ->
-            session.changeSpec(ShotPlanner.scene(spec, profile))
+        if (!capture) ModePicker(ShotMode.of(spec, session.sceneMode), enabled = stage == SETUP && !controls.busy) { mode ->
+            session.sceneMode = mode == ShotMode.SCENE
+            if (mode == ShotMode.SCENE) controls.pose = null
+            session.changeSpec(spec.inMode(mode, photo = mode.startsAsPhoto(spec.isPhoto)))
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 32.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
@@ -379,16 +385,16 @@ private fun ZoomPills(session: SessionController, controls: CameraControls, scop
     }
 }
 
-/** The shot profiles as a camera-style mode carousel. */
+/** The shot modes as a camera-style carousel. */
 @Composable
-private fun ScenePicker(selected: Profile, enabled: Boolean, change: (Profile) -> Unit) {
+private fun ModePicker(selected: ShotMode, enabled: Boolean, change: (ShotMode) -> Unit) {
     val scroll = rememberScrollState()
     Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
-        Profile.entries.forEach { profile ->
-            val on = profile == selected
-            Text(profileName(profile), Modifier.clip(RoundedCornerShape(Tokens.radiusMd))
-                .clickable(enabled = enabled && !on, role = Role.RadioButton) { change(profile) }
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        ShotMode.entries.forEach { mode ->
+            val on = mode == selected
+            Text(mode.label, Modifier.clip(RoundedCornerShape(Tokens.radiusMd))
+                .clickable(enabled = enabled && !on, role = Role.RadioButton) { change(mode) }
                 .padding(horizontal = 10.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.labelLarge,
                 color = when { on -> Tokens.onScrim; enabled -> Tokens.onScrim.copy(alpha = .55f); else -> Tokens.onScrim.copy(alpha = .3f) })
