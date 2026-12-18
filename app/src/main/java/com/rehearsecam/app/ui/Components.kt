@@ -34,13 +34,13 @@ internal enum class Tone { BRAND, SUCCESS, WARNING, DANGER, NEUTRAL }
 @Composable
 internal fun Tone.color(): Color = when (this) {
     Tone.BRAND -> Tokens.fg
-    Tone.WARNING -> Color(0xFFE2A336)
+    Tone.WARNING -> Tokens.fg
     Tone.SUCCESS -> Tokens.success
     Tone.DANGER -> Tokens.destructive
     Tone.NEUTRAL -> Tokens.mutedFg
 }
 
-/** The tally light: the app's one red, lit when the camera is live. */
+/** The tally light, lit white when the camera is live. */
 @Composable
 internal fun TallyDot(size: Dp = 8.dp, lit: Boolean = true) =
     Box(Modifier.size(size).clip(CircleShape).background(if (lit) Tokens.tally else Tokens.subtle))
@@ -146,7 +146,7 @@ internal fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier
         shape = RoundedCornerShape(Tokens.radiusLg),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (danger) Tokens.tally else Tokens.primary,
-            contentColor = if (danger) Color.White else Tokens.onPrimary,
+            contentColor = if (danger) Color.Black else Tokens.onPrimary,
             disabledContainerColor = Tokens.muted, disabledContentColor = Tokens.subtle),
         elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)) {
         icon?.let { Icon(it, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }

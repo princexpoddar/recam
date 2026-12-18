@@ -33,6 +33,20 @@ import com.rehearsecam.contracts.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+/** What the camera screen's sheets need from the live camera. */
+internal class CameraEnv(
+    val perception: com.rehearsecam.perception.FramePerception,
+    val preflight: PreflightWindow,
+    val device: DeviceCamera,
+    val thermal: com.rehearsecam.perception.ThermalPolicy,
+    val portrait: Boolean,
+    val observationHz: Float,
+    val debug: Boolean,
+    val setDebug: (Boolean) -> Unit,
+)
+
+internal enum class CameraSheet { PLAN, SETTINGS, STUDIO, CHECKS }
+
 internal class CameraControls(private val scope: kotlinx.coroutines.CoroutineScope) {
     var dictate: (() -> Unit)? by mutableStateOf(null)
     var keyframe: (() -> ByteArray?)? = null
@@ -45,6 +59,14 @@ internal class CameraControls(private val scope: kotlinx.coroutines.CoroutineSco
     var listening by mutableStateOf(false)
     var handsFree by mutableStateOf(false)
     var preparingVoice by mutableStateOf(false)
+    /** The direction currently shown as the viewfinder subtitle. */
+    var caption by mutableStateOf("")
+    /** A standing warning about the setup, such as low hand contrast. */
+    var notice by mutableStateOf("")
+    /** Hands-free listening as the user set it with the microphone button. */
+    var handsFreeOn by mutableStateOf(true)
+    /** The sheet open over the camera, if any. */
+    var sheet by mutableStateOf<CameraSheet?>(null)
     @Volatile var voiceMeter: com.rehearsecam.perception.SoundMeter? = null
     var countdown by mutableStateOf(0)
     private var countdownJob: kotlinx.coroutines.Job? = null
@@ -136,7 +158,8 @@ internal fun rememberCameraControls(active: Boolean, session: SessionController)
 }
 
 @Composable
-internal fun CameraPanel(controls: CameraControls, session: SessionController, actions: @Composable () -> Unit = {}) {
+internal fun CameraPanel(controls: CameraControls, session: SessionController, modifier: Modifier = Modifier,
+    topInset: androidx.compose.ui.unit.Dp = 0.dp, extras: @Composable (CameraEnv) -> Unit = {}) {
     val stage = session.state
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -151,13 +174,13 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
         permitted = it[Manifest.permission.CAMERA] == true
     }
     if (!permitted) {
-        GlassCard {
+        Box(modifier.padding(24.dp), contentAlignment = Alignment.Center) { GlassCard {
             IconTile(androidx.compose.material.icons.Icons.Outlined.Videocam)
             Text("Camera access", style = MaterialTheme.typography.titleMedium, color = Tokens.fg)
             Lede("Solake watches the preview on this phone to frame and guide the shot. Nothing leaves the device.")
             PrimaryButton("Allow camera and microphone",
                 { request.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) })
-        }
+        } }
         return
     }
     var debug by remember { mutableStateOf(false) }
@@ -284,8 +307,6 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
         else -> ""
     }
     val guidance = listOf(arrow, session.prompt.ifBlank { if (sign) controls.message else "" }).filter { it.isNotBlank() }.joinToString(" ")
-    val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
-    val frameHeight = with(androidx.compose.ui.platform.LocalDensity.current) { window.height.toDp() } * if (portrait) .58f else .5f
     val caption = when {
         stage == SessionState.CAPTURE && controls.palmSeconds > 0 ->
             "Stopping in ${controls.palmSeconds}… Lower your hand to cancel"
@@ -309,8 +330,11 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
         else -> guidance
     }
     val cropPortrait = (!session.spec.landscape).takeIf { session.spec.fixedOrientation }
-    Viewfinder(frameHeight, cropPortrait ?: portrait, fill, caption, sign, if (stage == SessionState.CAPTURE) session.recordedMs else null,
-        controls.countdown, loading = !controls.ready) {
+    SideEffect { controls.caption = caption }
+    Box(modifier.background(Tokens.well)) {
+        Box(Modifier.align(Alignment.TopCenter).padding(top = topInset).fillMaxWidth()
+            .aspectRatio(if (cropPortrait ?: portrait) 9f/16 else 16f/9)
+            .background(if (fill) Tokens.fill else Tokens.well)) {
         AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
         if (debug || session.spec.tracksObject) LandmarkOverlay(if (session.spec.tracksObject) observation?.copy(pose=null,hands=emptyList(),face=null) else observation, session.decision)
         if (stage == SessionState.SETUP) KeepClearOverlay(session,observation?.frontCamera == true)
@@ -320,6 +344,12 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
             Text(lines[line].joinToString(" "), Modifier.align(Alignment.TopCenter).fillMaxWidth()
                 .background(Tokens.scrim).padding(horizontal = 16.dp, vertical = 12.dp),
                 color = Tokens.onScrim, style = MaterialTheme.typography.titleMedium)
+        }
+            if (!controls.ready) CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), color = Tokens.onScrim, strokeWidth = 2.dp)
+            if (controls.countdown > 0) Box(Modifier.fillMaxSize().background(Tokens.scrim), contentAlignment = Alignment.Center) {
+                Text(controls.countdown.toString(), color = Tokens.onScrim,
+                    style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"))
+            }
         }
     }
     val previewLook = com.rehearsecam.perception.PhotoLooks.all.find { session.spec.isPhoto && it.name == session.spec.look }
@@ -355,78 +385,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
         catch (e: Exception) { controls.message = e.message ?: "Camera couldn't apply the selected crop" }
     }
 
-    actions()
-    if (stage == SessionState.PREFLIGHT) PreflightPanel(context,session,controls,preflight,portrait) { MicrophoneRoute(context) }
-    if (stage == SessionState.CAPTURE && session.audioWarning.isNotEmpty()) Notice(session.audioWarning, tone = Tone.WARNING, icon = androidx.compose.material.icons.Icons.Outlined.MicOff)
-    if (sign && perception.lowHandContrast) Notice("Use a background that contrasts with your hands.", tone = Tone.WARNING)
-    if (controls.ready && !session.spec.isPhoto && !device.supervisesVideo) {
-        Notice("This camera supports rehearsal analysis. Video records without live supervision.")
-    }
-    if (stage == SessionState.SETUP && !controls.busy && (session.profile == Profile.TRAVEL || session.regionToMark != null)) {
-        val label = session.regionToMark
-        if (label != null) Row(verticalAlignment = Alignment.CenterVertically) {
-            Notice("Tap two opposite corners of the $label in the preview.", Modifier.weight(1f), tone = Tone.BRAND,
-                icon = androidx.compose.material.icons.Icons.Outlined.TouchApp)
-            GhostButton("Cancel", session::cancelRegion)
-        } else OutlineButton(if (session.spec.keepClear.isEmpty()) "Mark a background region" else "Adjust protected region",
-            { session.askForRegion(session.spec.keepClear.keys.lastOrNull() ?: "background") }, Modifier.fillMaxWidth(),
-            icon = androidx.compose.material.icons.Icons.Outlined.CropFree)
-    }
-    if (controls.message.isNotBlank() && !sign) Notice(controls.message)
-    if (stage == SessionState.SETUP && session.spec.isPhoto) session.studioPhoto?.let { PhotoStudio(it, controls, session.language, session.studioSpec) }
-    if (session.bestPhotos.isNotEmpty() && stage == SessionState.SETUP) GlassCard {
-        SectionHeader("Best photos", "${session.bestPhotos.size} picked")
-        session.bestPhotos.forEachIndexed { i, (uri, rank) -> PhotoPreview(uri, "${i+1}. ${rank.reason}") }
-    }
-    if (stage != SessionState.CAPTURE) Disclosure("Camera", debug, { debug = !debug }, icon = androidx.compose.material.icons.Icons.Outlined.Tune) {
-        val buttons = listOf("1×" to CameraCommand.SetZoom(1f), "2×" to CameraCommand.SetZoom(2f),
-            "EV +1" to CameraCommand.SetExposureSteps(1),
-            "Meter centre" to CameraCommand.MeterOn(NormRect(.4f,.4f,.6f,.6f)),
-            "30 fps" to CameraCommand.SetFps(30), "60 fps" to CameraCommand.SetFps(60),
-            "Low-light boost" to CameraCommand.LowLightBoost(true), "Six photos" to null) +
-            (controls.camera?.profile?.modes.orEmpty()).map { humanize(it.name) to CameraCommand.SetMode(it) }
-        OutlineButton("Switch camera", {
-            cameraAction(controls,scope) { device.switchLens(); session.changeSpec(session.spec.copy(objectRegion=null)); session.configure(device.profile); controls.message = "Lens changed" }
-        }, Modifier.fillMaxWidth(), enabled = controls.ready && !controls.busy, icon = androidx.compose.material.icons.Icons.Outlined.Cameraswitch)
-        buttons.chunked(2).forEach { group -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            group.forEach { (label, command) ->
-                OutlineButton(label, {
-                    controls.busy = true
-                    scope.launch {
-                        try {
-                            controls.message = if (command == null) {
-                                "Saved ${session.capturePhotos(device,6)} photos"
-                            }
-                            else {
-                                device.execute(command)
-                                if (command is CameraCommand.SetZoom) session.changeSpec(session.spec.copy(lockZoom=true))
-                                if (command is CameraCommand.SetExposureSteps) session.changeSpec(session.spec.copy(lockExposure=true))
-                                label
-                            }
-                        } catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { controls.message = e.message ?: "Camera command failed" }
-                        finally { controls.busy = false }
-                    }
-                }, Modifier.weight(1f), enabled = controls.ready && !controls.busy, compact = true)
-            }
-            if (group.size == 1) Spacer(Modifier.weight(1f))
-        } }
-        var diagnostics by remember { mutableStateOf(false) }
-        GhostButton(if (diagnostics) "Hide diagnostics" else "Show diagnostics", { diagnostics = !diagnostics }, inline = true)
-        if (diagnostics) {
-        var secondPerson by remember(perception) { mutableStateOf(perception.logSecondPerson) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Log a second person for evaluation", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                color = Tokens.fg)
-            BrandSwitch(secondPerson) { secondPerson = it; perception.logSecondPerson = it }
-        }
-        Caption("Tracking at ${"%.1f".format(observationHz)} Hz")
-        controls.camera?.let { bound ->
-            Caption("Camera bind ${bound.bindMs} ms, photo bind ${bound.lastPhotoBindMs?.let { "$it ms" } ?: "not measured"}")
-            Caption(ContractJson.json.encodeToString(DeviceProfile.serializer(), bound.profile))
-        }
-        }
-    }
+    extras(CameraEnv(perception, preflight, device, thermal, portrait, observationHz, debug, { debug = it }))
 }
 
 /**
@@ -469,14 +428,19 @@ internal enum class ShutterKind { PHOTO, RECORD, STOP }
 @Composable
 internal fun Shutter(kind: ShutterKind, label: String, enabled: Boolean, onClick: () -> Unit) {
     val ring = Tokens.fg
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.size(76.dp).clip(CircleShape).border(4.dp, ring.copy(alpha = if (enabled) 1f else .3f), CircleShape)
             .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClickLabel = label, onClick = onClick)
             .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-            val inner = when (kind) { ShutterKind.PHOTO -> ring; else -> Tokens.tally }.copy(alpha = if (enabled) 1f else .3f)
-            if (kind == ShutterKind.STOP) Box(Modifier.size(28.dp).clip(RoundedCornerShape(Tokens.radiusSm + 2.dp)).background(inner))
-            else Box(Modifier.size(60.dp).clip(CircleShape).background(inner))
+            val inner = ring.copy(alpha = if (enabled) 1f else .3f)
+            when (kind) {
+                ShutterKind.STOP -> Box(Modifier.size(28.dp).clip(RoundedCornerShape(Tokens.radiusSm + 2.dp)).background(inner))
+                ShutterKind.PHOTO -> Box(Modifier.size(60.dp).clip(CircleShape).background(inner))
+                // Video: a white disc with a black record dot, so it reads apart from the photo shutter without colour.
+                ShutterKind.RECORD -> Box(Modifier.size(60.dp).clip(CircleShape).background(inner), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(18.dp).clip(CircleShape).background(Color.Black))
+                }
+            }
         }
-        Text(label, style = MaterialTheme.typography.bodySmall, color = if (enabled) Tokens.mutedFg else Tokens.subtle)
     }
 }

@@ -46,7 +46,13 @@ internal suspend fun editShot(input: String, session: SessionController, modelTu
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ShotChat(session: SessionController, controls: CameraControls, submit: (String) -> Unit) {
-    Disclosure("Plan my shot",session.plannerOpen,{ session.showPlanner(!session.plannerOpen) }) {
+    Disclosure("Plan my shot",session.plannerOpen,{ session.showPlanner(!session.plannerOpen) }) { PlanContent(session, controls, submit) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ColumnScope.PlanContent(session: SessionController, controls: CameraControls, submit: (String) -> Unit) {
+    run {
         val focus = LocalFocusManager.current
         var draft by remember { mutableStateOf("") }
         val question = session.questions.firstOrNull()

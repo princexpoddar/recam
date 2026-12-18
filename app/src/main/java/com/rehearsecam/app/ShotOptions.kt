@@ -15,7 +15,12 @@ import com.rehearsecam.director.ShotPlanner
 @Composable
 internal fun ShotOptions(session: SessionController) {
     var expanded by remember { mutableStateOf(false) }
-    Disclosure("Shot options", expanded, { expanded = !expanded }, icon = androidx.compose.material.icons.Icons.Outlined.Tune) {
+    Disclosure("Shot options", expanded, { expanded = !expanded }, icon = androidx.compose.material.icons.Icons.Outlined.Tune) { ShotOptionsContent(session) }
+}
+
+@Composable
+internal fun ColumnScope.ShotOptionsContent(session: SessionController) {
+    run {
         val s = session.spec
         Choice("Scene", session.profile.name.lowercase(), Profile.entries.map { it.name.lowercase() }) { name ->
             name?.let { session.changeSpec(ShotPlanner.scene(s, Profile.valueOf(it.uppercase()))) }
@@ -45,6 +50,10 @@ internal fun ShotOptions(session: SessionController) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Lock zoom", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Tokens.fg)
             BrandSwitch(s.lockZoom) { session.changeSpec(s.copy(lockZoom=it)) }
+        }
+        if (s.isPhoto) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Vertical and horizontal", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Tokens.fg)
+            BrandSwitch(s.bothOrientations) { session.changeSpec(s.copy(bothOrientations = it)) }
         }
         if (s.lockExposure) OutlineButton("Resume auto exposure", {session.changeSpec(s.copy(lockExposure=false))},compact=true)
         if (s.isPhoto) {

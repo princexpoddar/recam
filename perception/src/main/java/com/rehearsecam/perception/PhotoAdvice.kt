@@ -118,3 +118,40 @@ object PhotoAdvisor {
         return PhotoAdvice(look, reason, background, busy)
     }
 }
+
+/** Where the person sits in a photo, in normalised coordinates: centre and the top of their head. */
+data class SubjectSpot(val cx: Float, val cy: Float, val top: Float)
+
+/** Cuts a vertical and a horizontal photo out of one full-frame shot. */
+object Reframe {
+    const val VERTICAL = 9f / 16f
+    const val HORIZONTAL = 16f / 9f
+
+    /** The person's centre and head from a segmentation mask, or null when no person fills enough of it. */
+    fun subject(mask: FloatArray, mw: Int, mh: Int): SubjectSpot? {
+        var n = 0; var sx = 0.0; var sy = 0.0; var top = mh
+        for (y in 0 until mh) for (x in 0 until mw) if (mask[y*mw + x] > .5f) {
+            n++; sx += x; sy += y; if (y < top) top = y
+        }
+        if (n < mw*mh*PhotoAdvisor.MIN_PERSON) return null
+        return SubjectSpot(((sx/n + .5)/mw).toFloat(), ((sy/n + .5)/mh).toFloat(), top.toFloat()/mh)
+    }
+
+    /**
+     * Left, top, width and height of the largest [aspect] (width / height) crop of a [w]×[h] image, centred on
+     * [spot] and moved down no further than keeps a little room above the head. Centred on the frame without a spot.
+     */
+    fun crop(w: Int, h: Int, aspect: Float, spot: SubjectSpot?): IntArray {
+        val cw: Int; val ch: Int
+        if (w.toFloat() / h > aspect) { ch = h; cw = (h * aspect).toInt().coerceAtMost(w) }
+        else { cw = w; ch = (w / aspect).toInt().coerceAtMost(h) }
+        val cx = (spot?.cx ?: .5f) * w
+        val cy = (spot?.cy ?: .5f) * h
+        var left = (cx - cw / 2f).toInt()
+        var top = (cy - ch / 2f).toInt()
+        spot?.let { top = minOf(top, ((it.top - .06f) * h).toInt()) }
+        left = left.coerceIn(0, w - cw)
+        top = top.coerceIn(0, h - ch)
+        return intArrayOf(left, top, cw, ch)
+    }
+}

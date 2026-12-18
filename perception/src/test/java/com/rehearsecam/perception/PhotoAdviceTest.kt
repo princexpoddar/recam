@@ -61,3 +61,33 @@ class PhotoAdviceTest {
         assertEquals(mono[1], mono[11], 1e-6f)
     }
 }
+
+class ReframeTest {
+    @Test fun verticalCropOfLandscapeFrameUsesFullHeightAndFollowsThePerson() {
+        val (left, top, cw, ch) = Reframe.crop(4000, 3000, Reframe.VERTICAL, SubjectSpot(.8f, .5f, .1f)).toList()
+        assertEquals(3000, ch)
+        assertEquals(1687, cw)
+        assertEquals(0, top)
+        assertEquals(4000 - 1687, left) // Clamped at the right edge.
+    }
+
+    @Test fun horizontalCropOfPortraitFrameKeepsTheHeadInFrame() {
+        val r = Reframe.crop(3000, 4000, Reframe.HORIZONTAL, SubjectSpot(.5f, .6f, .2f))
+        assertEquals(3000, r[2])
+        assertEquals(1687, r[3])
+        assertTrue("head is inside", r[1] <= (.2f * 4000).toInt())
+    }
+
+    @Test fun withoutAPersonTheCropIsCentred() {
+        val r = Reframe.crop(4000, 3000, Reframe.VERTICAL, null)
+        assertEquals((4000 - 1687) / 2, r[0])
+    }
+
+    @Test fun subjectNeedsEnoughPersonPixels() {
+        assertNull(Reframe.subject(FloatArray(100), 10, 10))
+        val mask = FloatArray(100) { i -> if (i % 10 in 6..8 && i / 10 >= 3) 1f else 0f }
+        val spot = requireNotNull(Reframe.subject(mask, 10, 10))
+        assertEquals(.75f, spot.cx, .01f)
+        assertEquals(.3f, spot.top, .01f)
+    }
+}

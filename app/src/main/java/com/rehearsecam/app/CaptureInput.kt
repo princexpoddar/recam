@@ -56,13 +56,14 @@ internal fun dispatch(command: Command, session: SessionController, controls: Ca
         is Command.Photos -> if (session.state in listOf(SETUP,REHEARSAL,ARMED)) cameraAction(controls,scope) {
             if (session.spec.isPhoto) session.disarm()
             val count = session.capturePhotos(device, command.n.coerceIn(1,8))
-            controls.message = if (count == 1) "Photo saved" else "Saved $count photos"
+            controls.message = (if (count == 1) "Photo saved" else "Saved $count photos") +
+                if (session.orientationCuts.isNotEmpty()) ", plus vertical and horizontal" else ""
         }
     }
 }
 
 @Composable
-internal fun InputPanel(controls: CameraControls, language: Lang, stage: SessionState, submit: (String) -> Unit, heard: (String) -> Unit, planning: Boolean = false) {
+internal fun InputPanel(controls: CameraControls, language: Lang, stage: SessionState, submit: (String) -> Unit, heard: (String) -> Unit, planning: Boolean = false, ui: Boolean = true) {
     val context = LocalContext.current
     val latest by rememberUpdatedState(submit)
     val latestHeard by rememberUpdatedState(heard)
@@ -77,7 +78,8 @@ internal fun InputPanel(controls: CameraControls, language: Lang, stage: Session
     val locale = if (language == Lang.HI) Locale.forLanguageTag("hi-IN") else Locale.ENGLISH
     DisposableEffect(input) { onDispose { input.close() } }
     val preferences = remember(context) { context.getSharedPreferences("camera-guidance", android.content.Context.MODE_PRIVATE) }
-    var handsFree by remember { mutableStateOf(preferences.getBoolean("hands-free", true)) }
+    LaunchedEffect(preferences) { controls.handsFreeOn = preferences.getBoolean("hands-free", true) }
+    val handsFree = controls.handsFreeOn
     val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState().value
     var permissionResult by remember { mutableIntStateOf(0) }
     val requestMic = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -122,13 +124,13 @@ internal fun InputPanel(controls: CameraControls, language: Lang, stage: Session
             if (planning && controls.listening) { controls.listening = false; input.pause() }
         }
     }
-    if (planning) return
+    if (planning || !ui) return
     if (!show && voiceState == VoiceState.PREPARING)
         Caption("Preparing offline voice…", color = Tokens.mutedFg)
     Disclosure("Voice and text commands", show, { show = !show }, icon = androidx.compose.material.icons.Icons.Outlined.KeyboardVoice) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text("Hands-free voice", androidx.compose.ui.Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Tokens.fg)
-            BrandSwitch(handsFree) { handsFree = it; preferences.edit().putBoolean("hands-free", it).apply() }
+            BrandSwitch(handsFree) { controls.handsFreeOn = it; preferences.edit().putBoolean("hands-free", it).apply() }
         }
         Caption(when {
             !micGranted -> "Allow microphone access to use English or Hindi voice commands."

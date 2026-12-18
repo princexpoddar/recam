@@ -43,17 +43,17 @@ internal data class Palette(
 
 // Graphite: neutral greys with a faint cool cast, like a monitor housing on set.
 internal val SaberDark = Palette(
-    background = Color(0xFF0E0F11), card = Color(0xFF17181B), cardTop = Color(0xFF17181B), border = Color(0x1AF2F3F5),
-    muted = Color(0xFF212226), fg = Color(0xFFF2F3F5), mutedFg = Color(0xFFA3A6AD), subtle = Color(0xFF6E7179),
-    brand = Color(0xFFF2F3F5), onBrand = Color(0xFF0E0F11), primary = Color(0xFFF2F3F5), onPrimary = Color(0xFF0E0F11),
-    destructive = Color(0xFFE5484D), success = Color(0xFF46A758), dark = true,
+    background = Color(0xFF0A0A0A), card = Color(0xFF141414), cardTop = Color(0xFF141414), border = Color(0x1AFFFFFF),
+    muted = Color(0xFF1F1F1F), fg = Color(0xFFF5F5F5), mutedFg = Color(0xFFA3A3A3), subtle = Color(0xFF6B6B6B),
+    brand = Color(0xFFF5F5F5), onBrand = Color(0xFF0A0A0A), primary = Color(0xFFF5F5F5), onPrimary = Color(0xFF0A0A0A),
+    destructive = Color(0xFFF5F5F5), success = Color(0xFFF5F5F5), dark = true,
 )
 
 internal val SaberLight = Palette(
-    background = Color(0xFFF6F6F7), card = Color(0xFFFFFFFF), cardTop = Color(0xFFFFFFFF), border = Color(0x14111214),
-    muted = Color(0xFFECECEE), fg = Color(0xFF111214), mutedFg = Color(0xFF5D6068), subtle = Color(0xFF8B8E96),
-    brand = Color(0xFF111214), onBrand = Color(0xFFFFFFFF), primary = Color(0xFF111214), onPrimary = Color(0xFFFFFFFF),
-    destructive = Color(0xFFD93036), success = Color(0xFF2F8F46), dark = false,
+    background = Color(0xFFF5F5F5), card = Color(0xFFFFFFFF), cardTop = Color(0xFFFFFFFF), border = Color(0x14000000),
+    muted = Color(0xFFEBEBEB), fg = Color(0xFF0A0A0A), mutedFg = Color(0xFF5C5C5C), subtle = Color(0xFF8A8A8A),
+    brand = Color(0xFF0A0A0A), onBrand = Color(0xFFFFFFFF), primary = Color(0xFF0A0A0A), onPrimary = Color(0xFFFFFFFF),
+    destructive = Color(0xFF0A0A0A), success = Color(0xFF0A0A0A), dark = false,
 )
 
 internal val LocalPalette = staticCompositionLocalOf { SaberDark }
@@ -79,11 +79,11 @@ internal object Tokens {
     /** The camera well and the scrim over it are dark in both modes: the feed is the picture. */
     val well = Color(0xFF000000)
     val scrim = Color(0x99000000)
-    val onScrim = Color(0xFFF2F3F5)
-    /** The tally light. Live and recording only. */
-    val tally = Color(0xFFE5484D)
-    /** Warm white the viewfinder turns to light a face from the front camera. */
-    val fill = Color(0xFFFFE8CE)
+    val onScrim = Color(0xFFF5F5F5)
+    /** The tally light, live and recording only. The UI is monochrome, so it is plain white. */
+    val tally = Color(0xFFFFFFFF)
+    /** White the viewfinder turns to light a face from the front camera. */
+    val fill = Color(0xFFFFFFFF)
 
     // Controls 10, cards 16; nested corners subtract the padding between them.
     val radiusSm = 4.dp

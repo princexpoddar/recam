@@ -74,9 +74,8 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
             else com.rehearsecam.contracts.LevelMode.RELAXED)
     }
     var firstOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
-    LaunchedEffect(Unit) {
-        if (firstOpen) { firstOpen = false; session.openCamera() }
-    }
+    // Open the camera before the first frame is drawn, so launch never shows the home screen.
+    if (firstOpen) { firstOpen = false; session.openCamera() }
     val stage = session.state
     val videoAction = when (session.spec.videoStart) {
         VideoStart.MANUAL -> if (stage == ARMED) "Start take" else "Record video"
@@ -128,132 +127,31 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
         preferences.edit().putBoolean("strict-level", mode == LevelMode.STRICT).apply()
     }
     Surface(modifier = Modifier.fillMaxSize(), color = Tokens.background) {
-        Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())
-            .padding(horizontal = Tokens.gutter, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            AppHeader {
-                if (stage == IDLE) Segmented(Lang.entries, session.language, { if (it == Lang.HI) "हिन्दी" else "English" },
-                    { session.language = it }, Modifier.width(150.dp), height = 38.dp)
-                else if (stage != CAPTURE) OutlineButton("End session", session::finish, enabled = !controls.busy, compact = true)
-            }
-            if (stage == IDLE) {
+        when (stage) {
+            IDLE -> Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = Tokens.gutter, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                AppHeader {
+                    Segmented(Lang.entries, session.language, { if (it == Lang.HI) "हिन्दी" else "English" },
+                        { session.language = it }, Modifier.width(150.dp), height = 38.dp)
+                }
                 val directorStatus by director.status.collectAsState()
                 HomeContent(session, directorStatus, setLevel)
                 PrimaryButton("Open camera", session::openCamera, enabled = !controls.busy)
-                OutlineButton("Prepare shot", session::advance, Modifier.fillMaxWidth(), enabled = !controls.busy)
                 session.archive?.let {
                     ArchivePanel(it, session::rankTakes)
                     it.error.collectAsState().value?.let { message -> Notice(message, tone = Tone.WARNING) }
                 }
-                return@Column
             }
-            if (stage == SETUP) Segmented(Medium.entries, if (session.spec.isPhoto) Medium.PHOTO else Medium.VIDEO,
-                { humanize(it.name) }, { if (!controls.busy) { session.changeSpec(session.spec.copy(medium=it)); controls.message = "" } })
-            if (stage in listOf(REHEARSAL, PREFLIGHT)) Caption(stepName(stage))
-            if (stage == REVIEW) session.report?.let { ReviewPanel(session, it, if (director.available) { prompt -> director.turn(prompt) } else null) }
-            val primary: @Composable () -> Unit = {
-                val shutter = when {
-                    stage == CAPTURE -> ShutterKind.STOP
-                    stage in listOf(SETUP, ARMED) -> if (session.spec.isPhoto) ShutterKind.PHOTO else ShutterKind.RECORD
-                    else -> null
-                }
-                if (shutter != null) Shutter(shutter,
-                    when (stage) {
-                        SETUP -> if (!session.spec.isPhoto) videoAction else when (session.spec.trigger) {
-                            Trigger.MANUAL -> "Take photo"
-                            Trigger.TIMER -> "Start photo timer"
-                            Trigger.WHEN_READY -> "Take when ready"
-                        }
-                        ARMED -> if (session.spec.isPhoto) "Take photo now" else if (controls.waiting != null) "Record now" else videoAction
-                        else -> "Stop take"
-                    },
-                    enabled = !controls.busy && controls.ready,
-                    onClick = {
-                        when (stage) {
-                            SETUP -> if (!session.spec.isPhoto) controls.beginVideo(session)
-                                else dispatch(Command.Start,session,controls,scope)
-                            ARMED -> when {
-                                session.spec.isPhoto -> dispatch(Command.Photos(session.spec.count),session,controls,scope)
-                                controls.waiting != null -> controls.start(session)
-                                else -> controls.beginVideo(session)
-                            }
-                            else -> controls.stop()
-                        }
-                    })
-                else PrimaryButton(
-                    when (stage) {
-                        PREFLIGHT -> "Continue to setup"
-                        SETUP -> if (!session.spec.isPhoto) videoAction else when (session.spec.trigger) {
-                            Trigger.MANUAL -> "Take photo"
-                            Trigger.TIMER -> "Start photo timer"
-                            Trigger.WHEN_READY -> "Take when ready"
-                        }
-                        REHEARSAL -> if (session.plan == null) "Plan framing" else "Verify new rehearsal"
-                        ARMED -> if (session.spec.isPhoto) "Take photo now" else if (controls.waiting != null) "Record now" else videoAction
-                        CAPTURE -> "Stop take"
-                        else -> "Another take"
-                    },
-                    onClick = {
-                        when (stage) {
-                            SETUP -> if (!session.spec.isPhoto) controls.beginVideo(session)
-                                else dispatch(Command.Start,session,controls,scope)
-                            ARMED -> when {
-                                session.spec.isPhoto -> dispatch(Command.Photos(session.spec.count),session,controls,scope)
-                                controls.waiting != null -> controls.start(session)
-                                else -> controls.beginVideo(session)
-                            }
-                            CAPTURE -> controls.stop()
-                            else -> session.advance()
-                        }
-                    },
-                    enabled = !controls.busy && (stage !in listOf(SETUP,PREFLIGHT) || controls.ready) &&
-                        (stage !in listOf(ARMED, CAPTURE) || controls.ready),
-                    danger = stage in listOf(ARMED, CAPTURE),
-                    icon = when (stage) {
-                        ARMED -> androidx.compose.material.icons.Icons.Outlined.FiberManualRecord
-                        CAPTURE -> androidx.compose.material.icons.Icons.Outlined.StopCircle
-                        REVIEW -> androidx.compose.material.icons.Icons.Outlined.Replay
-                        else -> arrowIcon
-                    })
-            }
-            if (stage == REVIEW) {
+            REVIEW -> Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = Tokens.gutter, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                AppHeader { OutlineButton("Back to camera", session::advance, enabled = !controls.busy, compact = true) }
+                Text("Review", style = MaterialTheme.typography.headlineMedium, color = Tokens.fg)
+                session.report?.let { ReviewPanel(session, it, if (director.available) { prompt -> director.turn(prompt) } else null) }
                 if (controls.message.isNotBlank()) Caption(controls.message)
-                primary()
-            } else CameraPanel(controls, session) {
-                primary()
-                if (stage == ARMED && session.spec.isPhoto) Caption("Waiting for a steady, sharp frame. You can take it now.")
-                if (stage == ARMED && session.spec.isPhoto) GhostButton("Cancel automatic shutter",session::disarm)
-                if (stage == ARMED && !session.spec.isPhoto && !controls.busy)
-                    GhostButton("Back to setup",{ controls.cancelStart(session) })
-                if (controls.countdown > 0) GhostButton("Cancel timer",{ controls.cancelStart(session) })
-                if (stage == CAPTURE) {
-                    val shot = session.spec
-                    when (shot.videoStop) {
-                        VideoStop.TIMED -> Caption("Recording for ${shot.stopAfterSeconds}s · Stop anytime")
-                        VideoStop.PALM -> Caption("Hold an open palm for 3s to stop. Lower it to cancel.")
-                        VideoStop.MANUAL -> Caption("Tap Stop or press a volume button.")
-                    }
-                }
-                if (stage == SETUP && !controls.busy) {
-                    if (session.spec.tracksObject && session.regionToMark == null) OutlineButton("Select product", { session.askForRegion("product") })
-                    ShotChat(session, controls, planShot)
-                    Caption(ShotPlanner.describe(session.spec))
-                    if (!session.spec.isPhoto && !session.spec.tracksObject)
-                        OutlineButton("Rehearse", session::advance, compact = true)
-                }
-                if (stage == REHEARSAL && !session.canRecordAnyway)
-                    OutlineButton("Record now", { if (session.armDirect()) controls.start(session) }, enabled=controls.ready && !controls.busy)
-                if (session.canRecordAnyway) {
-                    Caption("Framing hasn't passed after ${session.failedChecks} checks. You can still record: " +
-                        "Solake keeps guiding you and marks every moment out of frame in the review.")
-                    OutlineButton("Record anyway", { controls.beginVideo(session) },
-                        enabled = !controls.busy && controls.ready)
-                }
-                if (stage == PREFLIGHT) LevelCard(session, setLevel)
-                if (stage == SETUP && !controls.busy) ShotOptions(session)
-                if (session.profile == Profile.TALK && stage == SETUP) ScriptField(session)
+                PrimaryButton("Another take", session::advance, enabled = !controls.busy)
+                InputPanel(controls, session.language, stage, submit, heard, false, ui = false)
             }
-            InputPanel(controls, session.language, stage, submit, heard, session.plannerOpen && stage == SETUP)
+            else -> CameraScreen(session, controls, scope, videoAction, planShot, submit, heard, setLevel)
         }
     }
 }
@@ -307,7 +205,7 @@ internal fun LevelCard(session: SessionController, setLevel: (LevelMode) -> Unit
 }
 
 @Composable
-private fun ScriptField(session: SessionController) = GlassCard(spacing = 10.dp) {
+internal fun ScriptField(session: SessionController) = GlassCard(spacing = 10.dp) {
     SectionHeader("Teleprompter script", "${session.script.trim().split(Regex("\\s+")).count { it.isNotBlank() }} words")
     OutlinedTextField(session.script, { session.script = it }, Modifier.fillMaxWidth(),
         placeholder = { Text("Paste or type what you will say") }, minLines = 3,

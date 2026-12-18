@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Mirrors SaberLight.background in ui/Theme.kt. -->
-    <color name="background">#FAF9F7</color>
+    <!-- Black, like the camera it opens into. -->
+    <color name="background">#000000</color>
 </resources>

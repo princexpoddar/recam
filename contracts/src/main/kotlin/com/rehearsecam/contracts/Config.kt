@@ -65,6 +65,8 @@ data class ShotSpec(
     val productView: String = "whole item",
     val fixedOrientation: Boolean = false,
     val customReview: Boolean = false,
+    /** Photos only: also save a 9:16 vertical and a 16:9 horizontal cut of each shot, framed on the subject. */
+    val bothOrientations: Boolean = false,
     val delaySeconds: Int = 3,
     val videoStart: VideoStart = VideoStart.MANUAL,
     val videoStop: VideoStop = VideoStop.MANUAL,

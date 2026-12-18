@@ -40,7 +40,7 @@ internal fun KeepClearOverlay(session: SessionController, mirrored: Boolean) {
         }
     }
     Canvas(Modifier.fillMaxSize().then(taps)) {
-        val colour=Color(0xFFFFC857)
+        val colour=Color(0xFFFFFFFF)
         session.spec.keepClear.values.forEach { b ->
             val left=minOf(x(b.x0),x(b.x1))
             drawRect(colour,Offset(left*size.width,b.y0*size.height),Size((b.x1-b.x0)*size.width,(b.y1-b.y0)*size.height),style=Stroke(3f))

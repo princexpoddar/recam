@@ -34,30 +34,29 @@ private fun decode(context: Context, uri: Uri, longest: Int): Bitmap =
         decoder.setTargetSize((info.size.width*scale).toInt().coerceAtLeast(1), (info.size.height*scale).toInt().coerceAtLeast(1))
     }
 
-/** Runs on a background thread. */
-fun analyzePhoto(context: Context, uri: Uri, person: Boolean = true): PhotoAnalysis {
-    val preview = decode(context, uri, 512)
+/** The selfie segmenter's person mask for [image], or nulls when it finds nothing or fails. */
+private fun personMask(context: Context, image: Bitmap): Triple<FloatArray?, Int, Int> = runCatching {
     val options = ImageSegmenter.ImageSegmenterOptions.builder()
         .setBaseOptions(BaseOptions.builder().setModelAssetPath("selfie.task").build())
         .setOutputConfidenceMasks(true).build()
-    var mask: FloatArray? = null
-    var mw = 0
-    var mh = 0
-    if (person) runCatching {
-        ImageSegmenter.createFromOptions(context, options).use { segmenter ->
-            // Closing an MPImage recycles its bitmap, so the segmenter gets its own copy.
-            BitmapImageBuilder(preview.copy(Bitmap.Config.ARGB_8888, false)).build().use { image ->
-                val masks = segmenter.segment(image).confidenceMasks().orElse(emptyList())
-                try {
-                    masks.lastOrNull()?.let { m ->
-                        val values = ByteBufferExtractor.extract(m).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
-                        mw = m.width; mh = m.height
-                        mask = FloatArray(mw*mh).also { values.get(it) }
-                    }
-                } finally { masks.forEach { it.close() } }
-            }
+    ImageSegmenter.createFromOptions(context, options).use { segmenter ->
+        // Closing an MPImage recycles its bitmap, so the segmenter gets its own copy.
+        BitmapImageBuilder(image.copy(Bitmap.Config.ARGB_8888, false)).build().use { mp ->
+            val masks = segmenter.segment(mp).confidenceMasks().orElse(emptyList())
+            try {
+                masks.lastOrNull()?.let { m ->
+                    val values = ByteBufferExtractor.extract(m).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
+                    Triple<FloatArray?, Int, Int>(FloatArray(m.width*m.height).also { values.get(it) }, m.width, m.height)
+                } ?: Triple(null, 0, 0)
+            } finally { masks.forEach { it.close() } }
         }
     }
+}.getOrDefault(Triple(null, 0, 0))
+
+/** Runs on a background thread. */
+fun analyzePhoto(context: Context, uri: Uri, person: Boolean = true): PhotoAnalysis {
+    val preview = decode(context, uri, 512)
+    val (mask, mw, mh) = if (person) personMask(context, preview) else Triple(null, 0, 0)
     val pixels = IntArray(preview.width*preview.height)
     preview.getPixels(pixels, 0, preview.width, 0, 0, preview.width, preview.height)
     val stats = PhotoAdvisor.stats(pixels, preview.width, preview.height, mask, mw, mh)
@@ -113,20 +112,47 @@ fun saveEditedPhoto(context: Context, uri: Uri, look: PhotoLook, blur: Boolean, 
     })
     base.recycle()
     try {
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "Solake-${look.name.lowercase()}${if (blur) "-blur" else ""}-${System.currentTimeMillis()}.jpg")
-            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Solake")
-        }
-        val resolver = context.contentResolver
-        val target = checkNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)) { "Could not save the photo" }
-        try {
-            checkNotNull(resolver.openOutputStream(target)) { "Could not save the photo" }.use {
-                check(out.compress(Bitmap.CompressFormat.JPEG, 92, it)) { "Could not save the photo" }
-            }
-            resolver.update(target, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null,null)
-        } catch (e: Exception) { resolver.delete(target, null, null); throw e }
-        return target
+        return saveJpeg(context, out, "Solake-${look.name.lowercase()}${if (blur) "-blur" else ""}-${System.currentTimeMillis()}.jpg")
     } finally { out.recycle() }
+}
+
+private fun saveJpeg(context: Context, image: Bitmap, name: String): Uri {
+    val values = ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+        put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+        put(MediaStore.MediaColumns.IS_PENDING, 1)
+        put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Solake")
+    }
+    val resolver = context.contentResolver
+    val target = checkNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)) { "Could not save the photo" }
+    try {
+        checkNotNull(resolver.openOutputStream(target)) { "Could not save the photo" }.use {
+            check(image.compress(Bitmap.CompressFormat.JPEG, 92, it)) { "Could not save the photo" }
+        }
+        resolver.update(target, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+    } catch (e: Exception) { resolver.delete(target, null, null); throw e }
+    return target
+}
+
+/**
+ * Saves a 9:16 vertical and a 16:9 horizontal photo cut from one full-frame shot, both framed on the person
+ * when [person] is true. Returns the vertical, then the horizontal. Runs on a background thread.
+ */
+fun saveBothOrientations(context: Context, uri: Uri, person: Boolean = true): List<Uri> {
+    val full = decode(context, uri, 4032)
+    try {
+        val spot = if (!person) null else {
+            val small = Bitmap.createScaledBitmap(full, 512 * full.width / maxOf(full.width, full.height),
+                512 * full.height / maxOf(full.width, full.height), true)
+            val (mask, mw, mh) = personMask(context, small)
+            small.recycle()
+            mask?.let { Reframe.subject(it, mw, mh) }
+        }
+        val stamp = System.currentTimeMillis()
+        return listOf(Reframe.VERTICAL to "vertical", Reframe.HORIZONTAL to "horizontal").map { (aspect, name) ->
+            val (left, top, w, h) = Reframe.crop(full.width, full.height, aspect, spot).toList()
+            val cut = Bitmap.createBitmap(full, left, top, w, h)
+            try { saveJpeg(context, cut, "Solake-$name-$stamp.jpg") } finally { if (cut !== full) cut.recycle() }
+        }
+    } finally { full.recycle() }
 }
