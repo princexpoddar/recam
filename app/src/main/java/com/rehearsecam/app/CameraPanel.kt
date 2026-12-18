@@ -20,6 +20,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.rehearsecam.app.ui.*
@@ -282,7 +285,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
     }
     val guidance = listOf(arrow, session.prompt.ifBlank { if (sign) controls.message else "" }).filter { it.isNotBlank() }.joinToString(" ")
     val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
-    val frameHeight = with(androidx.compose.ui.platform.LocalDensity.current) { window.height.toDp() } * if (portrait) .50f else .44f
+    val frameHeight = with(androidx.compose.ui.platform.LocalDensity.current) { window.height.toDp() } * if (portrait) .58f else .5f
     val caption = when {
         stage == SessionState.CAPTURE && controls.palmSeconds > 0 ->
             "Stopping in ${controls.palmSeconds}… Lower your hand to cancel"
@@ -375,7 +378,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
         SectionHeader("Best photos", "${session.bestPhotos.size} picked")
         session.bestPhotos.forEachIndexed { i, (uri, rank) -> PhotoPreview(uri, "${i+1}. ${rank.reason}") }
     }
-    if (stage != SessionState.CAPTURE) Disclosure("Camera controls", debug, { debug = !debug }, icon = androidx.compose.material.icons.Icons.Outlined.Tune) {
+    if (stage != SessionState.CAPTURE) Disclosure("Camera", debug, { debug = !debug }, icon = androidx.compose.material.icons.Icons.Outlined.Tune) {
         val buttons = listOf("1×" to CameraCommand.SetZoom(1f), "2×" to CameraCommand.SetZoom(2f),
             "EV +1" to CameraCommand.SetExposureSteps(1),
             "Meter centre" to CameraCommand.MeterOn(NormRect(.4f,.4f,.6f,.6f)),
@@ -408,6 +411,9 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
             }
             if (group.size == 1) Spacer(Modifier.weight(1f))
         } }
+        var diagnostics by remember { mutableStateOf(false) }
+        GhostButton(if (diagnostics) "Hide diagnostics" else "Show diagnostics", { diagnostics = !diagnostics }, inline = true)
+        if (diagnostics) {
         var secondPerson by remember(perception) { mutableStateOf(perception.logSecondPerson) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Log a second person for evaluation", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
@@ -419,45 +425,58 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, a
             Caption("Camera bind ${bound.bindMs} ms, photo bind ${bound.lastPhotoBindMs?.let { "$it ms" } ?: "not measured"}")
             Caption(ContractJson.json.encodeToString(DeviceProfile.serializer(), bound.profile))
         }
+        }
     }
 }
 
 /**
- * The viewfinder: the camera feed fitted to the shot's aspect inside a card, with the recording time, spoken guidance
- * as a caption, and the countdown drawn over it. With the front camera in a dark room the card turns warm white to
- * light the face ([fill]).
+ * The viewfinder: the camera feed fitted to the shot's aspect, the tally light with the recording time, and the spoken
+ * direction as a subtitle. With the front camera in a dark room the surround turns warm white to light the face ([fill]).
  */
 @Composable
 internal fun Viewfinder(height: androidx.compose.ui.unit.Dp, portrait: Boolean, fill: Boolean, guidance: String,
     large: Boolean, recordingMs: Long?, countdown: Int, loading: Boolean, feed: @Composable BoxScope.() -> Unit) {
     val shape = RoundedCornerShape(Tokens.radius2xl)
-    Box(Modifier.fillMaxWidth().height(height).clip(shape).background(if (fill) Tokens.fill else Color.Transparent),
+    Box(Modifier.fillMaxWidth().height(height).clip(shape).background(if (fill) Tokens.fill else Tokens.well),
         contentAlignment = Alignment.Center) {
-        // The frame hugs the feed, like SABER's bevelled mockup card.
-        Box(Modifier.aspectRatio(if (portrait) 9f/16 else 16f/9, matchHeightConstraintsFirst = true).clip(shape)
-            .background(Brush.verticalGradient(listOf(Tokens.cardTop, Tokens.card))).border(1.dp, Tokens.border, shape).padding(6.dp)) {
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(Tokens.radiusXl)).background(Tokens.well)) {
+        Box(Modifier.aspectRatio(if (portrait) 9f/16 else 16f/9, matchHeightConstraintsFirst = true).background(Tokens.well)) {
             feed()
-            Row(Modifier.align(Alignment.TopStart).padding(10.dp).clip(RoundedCornerShape(Tokens.radiusMd)).background(Tokens.scrim)
-                .padding(horizontal = 9.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(if (recordingMs != null) Tokens.destructive else Tokens.success))
-                Text(if (recordingMs != null) "REC ${clock(recordingMs)}" else "LIVE",
-                    style = MaterialTheme.typography.labelSmall, color = Tokens.onScrim)
-            }
-            if (guidance.isNotBlank() && countdown == 0) Row(
-                Modifier.align(Alignment.BottomCenter).padding(10.dp).fillMaxWidth().clip(RoundedCornerShape(Tokens.radiusXl))
-                    .background(Tokens.scrim).padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(androidx.compose.material.icons.Icons.Outlined.GraphicEq, null, Modifier.size(18.dp), tint = Tokens.brand)
-                Text(guidance, color = Tokens.onScrim,
-                    style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium)
-            }
-            if (loading) CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp), color = Tokens.brand, strokeWidth = 2.dp)
-            if (countdown > 0) Box(Modifier.fillMaxSize().background(Tokens.scrim), contentAlignment = Alignment.Center) {
-                Text(countdown.toString(), color = Tokens.onScrim, style = MaterialTheme.typography.displayLarge)
-            }
         }
+        Row(Modifier.align(Alignment.TopStart).padding(12.dp).clip(RoundedCornerShape(Tokens.radiusMd)).background(Tokens.scrim)
+            .padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TallyDot(8.dp, lit = recordingMs != null || !loading)
+            Text(if (recordingMs != null) "Rec ${clock(recordingMs)}" else if (loading) "Starting" else "Live",
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = Tokens.onScrim)
         }
+        if (guidance.isNotBlank() && countdown == 0) Text(guidance,
+            Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 16.dp)
+                .clip(RoundedCornerShape(Tokens.radiusMd)).background(Tokens.scrim).padding(horizontal = 12.dp, vertical = 8.dp),
+            color = Tokens.onScrim, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge.copy(color = Tokens.onScrim))
+        if (loading) CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), color = Tokens.onScrim, strokeWidth = 2.dp)
+        if (countdown > 0) Box(Modifier.fillMaxSize().background(Tokens.scrim), contentAlignment = Alignment.Center) {
+            Text(countdown.toString(), color = Tokens.onScrim,
+                style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"))
+        }
+    }
+}
+
+/** What the shutter does now: take a photo, start recording or stop. */
+internal enum class ShutterKind { PHOTO, RECORD, STOP }
+
+/** The shutter: a white ring around a white disc for photos, a red disc to record, a red square to stop. */
+@Composable
+internal fun Shutter(kind: ShutterKind, label: String, enabled: Boolean, onClick: () -> Unit) {
+    val ring = Tokens.fg
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(76.dp).clip(CircleShape).border(4.dp, ring.copy(alpha = if (enabled) 1f else .3f), CircleShape)
+            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+            val inner = when (kind) { ShutterKind.PHOTO -> ring; else -> Tokens.tally }.copy(alpha = if (enabled) 1f else .3f)
+            if (kind == ShutterKind.STOP) Box(Modifier.size(28.dp).clip(RoundedCornerShape(Tokens.radiusSm + 2.dp)).background(inner))
+            else Box(Modifier.size(60.dp).clip(CircleShape).background(inner))
+        }
+        Text(label, style = MaterialTheme.typography.bodySmall, color = if (enabled) Tokens.mutedFg else Tokens.subtle)
     }
 }

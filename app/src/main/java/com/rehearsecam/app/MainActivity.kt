@@ -47,7 +47,9 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        // The app is dark in every system theme, so the bars always draw light icons.
+        enableEdgeToEdge(androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         setContent { RehearseTheme { SessionScreen() } }
     }
@@ -138,7 +140,7 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
                 val directorStatus by director.status.collectAsState()
                 HomeContent(session, directorStatus, setLevel)
                 PrimaryButton("Open camera", session::openCamera, enabled = !controls.busy)
-                OutlineButton("Prepare shot", session::advance, enabled = !controls.busy, icon = arrowIcon)
+                OutlineButton("Prepare shot", session::advance, Modifier.fillMaxWidth(), enabled = !controls.busy)
                 session.archive?.let {
                     ArchivePanel(it, session::rankTakes)
                     it.error.collectAsState().value?.let { message -> Notice(message, tone = Tone.WARNING) }
@@ -150,7 +152,35 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
             if (stage in listOf(REHEARSAL, PREFLIGHT)) Caption(stepName(stage))
             if (stage == REVIEW) session.report?.let { ReviewPanel(session, it, if (director.available) { prompt -> director.turn(prompt) } else null) }
             val primary: @Composable () -> Unit = {
-                PrimaryButton(
+                val shutter = when {
+                    stage == CAPTURE -> ShutterKind.STOP
+                    stage in listOf(SETUP, ARMED) -> if (session.spec.isPhoto) ShutterKind.PHOTO else ShutterKind.RECORD
+                    else -> null
+                }
+                if (shutter != null) Shutter(shutter,
+                    when (stage) {
+                        SETUP -> if (!session.spec.isPhoto) videoAction else when (session.spec.trigger) {
+                            Trigger.MANUAL -> "Take photo"
+                            Trigger.TIMER -> "Start photo timer"
+                            Trigger.WHEN_READY -> "Take when ready"
+                        }
+                        ARMED -> if (session.spec.isPhoto) "Take photo now" else if (controls.waiting != null) "Record now" else videoAction
+                        else -> "Stop take"
+                    },
+                    enabled = !controls.busy && controls.ready,
+                    onClick = {
+                        when (stage) {
+                            SETUP -> if (!session.spec.isPhoto) controls.beginVideo(session)
+                                else dispatch(Command.Start,session,controls,scope)
+                            ARMED -> when {
+                                session.spec.isPhoto -> dispatch(Command.Photos(session.spec.count),session,controls,scope)
+                                controls.waiting != null -> controls.start(session)
+                                else -> controls.beginVideo(session)
+                            }
+                            else -> controls.stop()
+                        }
+                    })
+                else PrimaryButton(
                     when (stage) {
                         PREFLIGHT -> "Continue to setup"
                         SETUP -> if (!session.spec.isPhoto) videoAction else when (session.spec.trigger) {
@@ -241,13 +271,13 @@ internal fun profileName(profile: Profile) = profile.name.lowercase().replaceFir
 
 @Composable
 internal fun HomeContent(session: SessionController, directorStatus: String, setLevel: (LevelMode) -> Unit) {
-    GlassCard(padding = 20.dp, spacing = 10.dp) {
-        Badge("On-device and offline")
+    Column(Modifier.padding(top = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("What are you filming?", style = MaterialTheme.typography.headlineMedium, color = Tokens.fg)
-        Lede("Pick a shot. Solake frames it with you, guides every take and reviews it when you stop.")
+        Lede("Pick a shot. Solake frames it with you, talks you through every take and reviews it when you stop. " +
+            "Everything runs on this phone.")
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionHeader("Shot profile", "${Profile.entries.size} options")
+        SectionHeader("Shot")
         Profile.entries.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { profile ->

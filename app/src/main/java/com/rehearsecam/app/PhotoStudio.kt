@@ -71,7 +71,8 @@ internal fun PhotoStudio(uri: Uri, controls: CameraControls, language: Lang, sho
         val base = if (blur && result.blurredPreview != null) result.blurredPreview!! else result.preview
         val ratio = result.preview.width.toFloat() / result.preview.height
         Image(base.asImageBitmap(), "Edited photo preview",
-            Modifier.fillMaxWidth().aspectRatio(ratio.coerceIn(.5f, 2f)).clip(RoundedCornerShape(Tokens.radiusLg)),
+            Modifier.fillMaxWidth().heightIn(max = 360.dp).aspectRatio(ratio.coerceIn(.5f, 2f), matchHeightConstraintsFirst = true)
+                .clip(RoundedCornerShape(Tokens.radiusSm + 2.dp)).align(Alignment.CenterHorizontally),
             contentScale = ContentScale.Fit, colorFilter = ColorFilter.colorMatrix(ColorMatrix(chosen.matrix)))
         Caption(if (shot.tracksObject) "Original preserves the product colours." else if (shot.look == chosen.name) "Your selected look" else result.advice.lookReason, color = Tokens.fg)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -83,8 +84,8 @@ internal fun PhotoStudio(uri: Uri, controls: CameraControls, language: Lang, sho
                         Modifier.size(64.dp).clip(RoundedCornerShape(Tokens.radiusLg))
                             .border(BorderStroke(2.dp, if (selected) Tokens.brand else Color.Transparent), RoundedCornerShape(Tokens.radiusLg)),
                         contentScale = ContentScale.Crop, colorFilter = ColorFilter.colorMatrix(ColorMatrix(option.matrix)))
-                    Text(if (option === suggestion) "${option.name} ★" else option.name,
-                        style = MaterialTheme.typography.labelSmall, color = if (selected) Tokens.brand else Tokens.mutedFg)
+                    Text(option.name,
+                        style = MaterialTheme.typography.labelSmall, color = if (selected) Tokens.fg else Tokens.mutedFg)
                 }
             }
         }

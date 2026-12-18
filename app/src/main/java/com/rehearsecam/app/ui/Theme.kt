@@ -19,9 +19,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Colour roles, ported from the SABER design system (Tailwind 4 OKLCH tokens, see the SABER bundle's
- * SABER_DESIGN_SYSTEM.md). Light: alabaster ground, white cards, saffron brand. Dark: deep zinc ground, zinc cards,
- * luminous amber brand.
+ * Colour roles. A camera is used next to its own picture, so the app is a quiet graphite ramp in both modes and the
+ * feed carries the colour. The one accent is the tally red: it means live or recording and nothing else.
  */
 @Immutable
 internal data class Palette(
@@ -42,21 +41,22 @@ internal data class Palette(
     val dark: Boolean,
 )
 
-internal val SaberLight = Palette(
-    background = Color(0xFFFAF9F7), card = Color(0xFFFFFFFF), cardTop = Color(0xFFFFFFFF), border = Color(0xFFE4E4E7),
-    muted = Color(0xFFF4F4F5), fg = Color(0xFF18181B), mutedFg = Color(0xFF71717A), subtle = Color(0xFFA1A1AA),
-    brand = Color(0xFFEA580C), onBrand = Color(0xFFFFFFFF), primary = Color(0xFFEA580C), onPrimary = Color(0xFFFFFFFF),
-    destructive = Color(0xFFDC2626), success = Color(0xFF16A34A), dark = false,
-)
-
+// Graphite: neutral greys with a faint cool cast, like a monitor housing on set.
 internal val SaberDark = Palette(
-    background = Color(0xFF09090B), card = Color(0xFF141416), cardTop = Color(0xFF1C1C1F), border = Color(0xFF27272A),
-    muted = Color(0xFF27272A), fg = Color(0xFFFAFAFA), mutedFg = Color(0xFFA1A1AA), subtle = Color(0xFF71717A),
-    brand = Color(0xFFFB923C), onBrand = Color(0xFF18181B), primary = Color(0xFFFAFAFA), onPrimary = Color(0xFF18181B),
-    destructive = Color(0xFFEF4444), success = Color(0xFF22C55E), dark = true,
+    background = Color(0xFF0E0F11), card = Color(0xFF17181B), cardTop = Color(0xFF17181B), border = Color(0x1AF2F3F5),
+    muted = Color(0xFF212226), fg = Color(0xFFF2F3F5), mutedFg = Color(0xFFA3A6AD), subtle = Color(0xFF6E7179),
+    brand = Color(0xFFF2F3F5), onBrand = Color(0xFF0E0F11), primary = Color(0xFFF2F3F5), onPrimary = Color(0xFF0E0F11),
+    destructive = Color(0xFFE5484D), success = Color(0xFF46A758), dark = true,
 )
 
-internal val LocalPalette = staticCompositionLocalOf { SaberLight }
+internal val SaberLight = Palette(
+    background = Color(0xFFF6F6F7), card = Color(0xFFFFFFFF), cardTop = Color(0xFFFFFFFF), border = Color(0x14111214),
+    muted = Color(0xFFECECEE), fg = Color(0xFF111214), mutedFg = Color(0xFF5D6068), subtle = Color(0xFF8B8E96),
+    brand = Color(0xFF111214), onBrand = Color(0xFFFFFFFF), primary = Color(0xFF111214), onPrimary = Color(0xFFFFFFFF),
+    destructive = Color(0xFFD93036), success = Color(0xFF2F8F46), dark = false,
+)
+
+internal val LocalPalette = staticCompositionLocalOf { SaberDark }
 
 /** Every colour and size the app uses. Colours follow the current palette. */
 internal object Tokens {
@@ -77,36 +77,38 @@ internal object Tokens {
     val dark: Boolean @Composable @ReadOnlyComposable get() = LocalPalette.current.dark
 
     /** The camera well and the scrim over it are dark in both modes: the feed is the picture. */
-    val well = Color(0xFF0B0B0D)
-    val scrim = Color(0xB80B0B0D)
-    val onScrim = Color(0xFFFAFAFA)
+    val well = Color(0xFF000000)
+    val scrim = Color(0x99000000)
+    val onScrim = Color(0xFFF2F3F5)
+    /** The tally light. Live and recording only. */
+    val tally = Color(0xFFE5484D)
     /** Warm white the viewfinder turns to light a face from the front camera. */
     val fill = Color(0xFFFFE8CE)
 
-    // SABER radius scale (base 0.625 rem).
-    val radiusSm = 6.dp
+    // Controls 10, cards 16; nested corners subtract the padding between them.
+    val radiusSm = 4.dp
     val radiusMd = 8.dp
     val radiusLg = 10.dp
-    val radiusXl = 14.dp
-    val radius2xl = 18.dp
-    val gutter = 16.dp
-    val controlHeight = 50.dp
+    val radiusXl = 12.dp
+    val radius2xl = 16.dp
+    val gutter = 20.dp
+    val controlHeight = 48.dp
 }
 
+// Two weights, 400 and 500. Hierarchy comes from size and colour; only the countdown is tight-tracked display type.
 private fun type(fg: Color) = Typography(
-    displayLarge = TextStyle(fontSize = 96.sp, lineHeight = 100.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-2).sp),
-    headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
-    headlineSmall = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
-    titleLarge = TextStyle(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
-    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
-    titleSmall = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+    displayLarge = TextStyle(fontSize = 96.sp, lineHeight = 100.sp, fontWeight = FontWeight.Medium, letterSpacing = (-2).sp),
+    headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.4).sp),
+    headlineSmall = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium),
+    titleLarge = TextStyle(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium),
+    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium),
+    titleSmall = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
     bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, color = fg),
     bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 17.sp),
-    labelLarge = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+    bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
+    labelLarge = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
     labelMedium = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
-    // SABER's tracked capitals for section and stat labels.
-    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp),
+    labelSmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
 )
 
 private val shapes = Shapes(
@@ -118,7 +120,7 @@ private val shapes = Shapes(
 )
 
 @Composable
-internal fun RehearseTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+internal fun RehearseTheme(dark: Boolean = true, content: @Composable () -> Unit) {
     val p = if (dark) SaberDark else SaberLight
     val scheme = if (dark) darkColorScheme(
         primary = p.primary, onPrimary = p.onPrimary, secondary = p.brand, onSecondary = p.onBrand, tertiary = p.success,

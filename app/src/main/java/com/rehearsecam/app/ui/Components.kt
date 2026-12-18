@@ -17,7 +17,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -34,32 +33,33 @@ internal enum class Tone { BRAND, SUCCESS, WARNING, DANGER, NEUTRAL }
 
 @Composable
 internal fun Tone.color(): Color = when (this) {
-    Tone.BRAND, Tone.WARNING -> Tokens.brand
+    Tone.BRAND -> Tokens.fg
+    Tone.WARNING -> Color(0xFFE2A336)
     Tone.SUCCESS -> Tokens.success
     Tone.DANGER -> Tokens.destructive
     Tone.NEUTRAL -> Tokens.mutedFg
 }
 
-/** The app mark: a brand tile with a viewfinder. */
+/** The tally light: the app's one red, lit when the camera is live. */
+@Composable
+internal fun TallyDot(size: Dp = 8.dp, lit: Boolean = true) =
+    Box(Modifier.size(size).clip(CircleShape).background(if (lit) Tokens.tally else Tokens.subtle))
+
+/** The wordmark with its tally light. */
 @Composable
 internal fun LogoMark(size: Dp = 38.dp) {
-    // The mark keeps SABER's saffron in both themes, like the launcher icon.
-    Box(Modifier.size(size).clip(RoundedCornerShape(Tokens.radiusLg)).background(SaberLight.brand), contentAlignment = Alignment.Center) {
-        Icon(Icons.Outlined.CenterFocusStrong, null, Modifier.size(size * .58f), tint = Color.White)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TallyDot(8.dp)
+        Text("Solake", style = MaterialTheme.typography.titleLarge, color = Tokens.fg, modifier = Modifier.semantics { heading() })
     }
 }
 
-/** The header every screen starts with: mark, name, tagline and one trailing control. */
+/** The header every screen starts with: wordmark and one trailing control. */
 @Composable
 internal fun AppHeader(trailing: @Composable RowScope.() -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically,
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        LogoMark()
-        Column(Modifier.weight(1f)) {
-            Text("Solake", style = MaterialTheme.typography.titleMedium, color = Tokens.fg,
-                modifier = Modifier.semantics { heading() })
-            Text("Guided camera", style = MaterialTheme.typography.bodySmall, color = Tokens.mutedFg)
-        }
+        Box(Modifier.weight(1f)) { LogoMark() }
         trailing()
     }
 }
@@ -75,16 +75,16 @@ internal fun Breadcrumb(items: List<String>) {
     }
 }
 
-/** SABER's tracked-capitals label. */
+/** A small section label in sentence case. */
 @Composable
 internal fun Eyebrow(text: String, modifier: Modifier = Modifier, color: Color = Tokens.mutedFg) =
-    Text(text.uppercase(), modifier, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
+    Text(text, modifier, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1)
 
 /** A section label with an optional count on the right ("6 options"). */
 @Composable
 internal fun SectionHeader(title: String, trailing: String? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Eyebrow(title, Modifier.weight(1f), color = Tokens.fg)
+        Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = Tokens.fg)
         trailing?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Tokens.mutedFg) }
     }
 }
@@ -101,75 +101,69 @@ internal fun Lede(text: String, modifier: Modifier = Modifier) =
 internal fun Caption(text: String, modifier: Modifier = Modifier, color: Color = Tokens.mutedFg) =
     Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = color)
 
-/** SABER glass-2: a raised card with a soft top-to-bottom sheen and a hairline border. */
+/** A raised surface: one step up from the ground, a hairline edge, no sheen. */
 @Composable
-internal fun GlassCard(modifier: Modifier = Modifier, padding: Dp = 18.dp, spacing: Dp = 14.dp,
+internal fun GlassCard(modifier: Modifier = Modifier, padding: Dp = 20.dp, spacing: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(Tokens.radius2xl)
-    Column(modifier.fillMaxWidth().clip(shape)
-        .background(Brush.verticalGradient(listOf(Tokens.cardTop, Tokens.card)))
-        .border(1.dp, Tokens.border, shape).padding(padding),
+    Column(modifier.fillMaxWidth().clip(shape).background(Tokens.card).border(1.dp, Tokens.border, shape).padding(padding),
         verticalArrangement = Arrangement.spacedBy(spacing), content = content)
 }
 
-/** A rounded tile holding an icon, tinted by tone. */
+/** An icon in a quiet square, in the text colour of its tone. */
 @Composable
-internal fun IconTile(icon: ImageVector, tone: Tone = Tone.BRAND, size: Dp = 34.dp) {
-    val c = tone.color()
-    Box(Modifier.size(size).clip(RoundedCornerShape(Tokens.radiusLg)).background(c.copy(alpha = .12f)),
-        contentAlignment = Alignment.Center) {
-        Icon(icon, null, Modifier.size(size * .52f), tint = c)
+internal fun IconTile(icon: ImageVector, tone: Tone = Tone.NEUTRAL, size: Dp = 36.dp) {
+    Box(Modifier.size(size).clip(RoundedCornerShape(Tokens.radiusLg)).background(Tokens.muted), contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size(18.dp), tint = if (tone == Tone.NEUTRAL || tone == Tone.BRAND) Tokens.mutedFg else tone.color())
     }
 }
 
-/** A stat chip: tinted icon, tracked label, value. */
+/** A label and its value. */
 @Composable
 internal fun StatTile(icon: ImageVector, label: String, value: String, modifier: Modifier = Modifier, tone: Tone = Tone.BRAND) {
     val shape = RoundedCornerShape(Tokens.radiusXl)
-    Row(modifier.clip(shape).background(Tokens.card).border(1.dp, Tokens.border, shape).padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        IconTile(icon, tone, 32.dp)
-        Column(Modifier.weight(1f)) {
-            Eyebrow(label, color = Tokens.mutedFg)
-            Text(value, style = MaterialTheme.typography.titleSmall, color = Tokens.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+    Column(modifier.clip(shape).background(Tokens.card).border(1.dp, Tokens.border, shape).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = Tokens.mutedFg, maxLines = 1)
+        Text(value, style = MaterialTheme.typography.titleSmall, color = if (tone == Tone.DANGER || tone == Tone.WARNING) tone.color() else Tokens.fg,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** A pill badge. */
+/** Quiet meta text in a small surface step. */
 @Composable
 internal fun Badge(text: String, tone: Tone = Tone.BRAND, modifier: Modifier = Modifier) {
-    val c = tone.color()
-    Text(text, modifier.clip(CircleShape).background(c.copy(alpha = .10f)).border(1.dp, c.copy(alpha = .30f), CircleShape)
-        .padding(horizontal = 10.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium, color = c, maxLines = 1)
+    Text(text, modifier.clip(RoundedCornerShape(Tokens.radiusSm)).background(Tokens.muted)
+        .padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall,
+        color = if (tone == Tone.DANGER || tone == Tone.WARNING || tone == Tone.SUCCESS) tone.color() else Tokens.mutedFg, maxLines = 1)
 }
 
-/** The one primary button. [danger] is for recording. */
+/** The one primary button: off-white with dark text. [danger] is for recording. */
 @Composable
 internal fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
     danger: Boolean = false, icon: ImageVector? = null) {
     Button(onClick, modifier.fillMaxWidth().height(Tokens.controlHeight), enabled = enabled,
-        shape = RoundedCornerShape(Tokens.radiusXl),
+        shape = RoundedCornerShape(Tokens.radiusLg),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (danger) Tokens.destructive else Tokens.primary,
+            containerColor = if (danger) Tokens.tally else Tokens.primary,
             contentColor = if (danger) Color.White else Tokens.onPrimary,
             disabledContainerColor = Tokens.muted, disabledContentColor = Tokens.subtle),
         elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)) {
+        icon?.let { Icon(it, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
         Text(text, style = MaterialTheme.typography.labelLarge)
-        icon?.let { Spacer(Modifier.width(8.dp)); Icon(it, null, Modifier.size(18.dp)) }
     }
 }
 
-/** SABER's outline button: card face, hairline border. */
+/** A secondary button: no fill, a hairline edge. */
 @Composable
 internal fun OutlineButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
     icon: ImageVector? = null, compact: Boolean = false, color: Color = Tokens.fg) {
     OutlinedButton(onClick, modifier.height(if (compact) 40.dp else Tokens.controlHeight), enabled = enabled,
-        shape = RoundedCornerShape(if (compact) Tokens.radiusLg else Tokens.radiusXl), border = BorderStroke(1.dp, Tokens.border),
-        contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 18.dp),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = Tokens.card, contentColor = color,
-            disabledContainerColor = Tokens.card, disabledContentColor = Tokens.subtle)) {
-        icon?.let { Icon(it, null, Modifier.size(if (compact) 16.dp else 18.dp)); Spacer(Modifier.width(8.dp)) }
+        shape = RoundedCornerShape(Tokens.radiusLg), border = BorderStroke(1.dp, Tokens.fg.copy(alpha = .16f)),
+        contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 16.dp),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Transparent, contentColor = color,
+            disabledContainerColor = Color.Transparent, disabledContentColor = Tokens.subtle)) {
+        icon?.let { Icon(it, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
         Text(text, style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -186,17 +180,17 @@ internal fun GhostButton(text: String, onClick: () -> Unit, modifier: Modifier =
     }
 }
 
-/** Mutually exclusive options in a muted track; the chosen one is a raised card. */
+/** Mutually exclusive options in a muted track; the chosen one is one surface step up. */
 @Composable
 internal fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier, height: Dp = 42.dp) {
-    Row(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(Tokens.radiusXl)).background(Tokens.muted).padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+    modifier: Modifier = Modifier, height: Dp = 40.dp) {
+    Row(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(Tokens.radiusLg)).background(Tokens.muted).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         options.forEach { option ->
             val on = option == selected
-            val shape = RoundedCornerShape(Tokens.radiusLg)
+            val shape = RoundedCornerShape(Tokens.radiusSm + 2.dp)
             Box(Modifier.weight(1f).fillMaxHeight().clip(shape)
-                .then(if (on) Modifier.background(Tokens.card).border(1.dp, Tokens.border, shape) else Modifier)
+                .then(if (on) Modifier.background(Tokens.fg.copy(alpha = .12f)) else Modifier)
                 .clickable(role = Role.RadioButton) { onSelect(option) }, contentAlignment = Alignment.Center) {
                 Text(label(option), style = MaterialTheme.typography.labelMedium, color = if (on) Tokens.fg else Tokens.mutedFg)
             }
@@ -204,40 +198,34 @@ internal fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, 
     }
 }
 
-/** A selectable shot profile. */
+/** A selectable shot profile: icon, name and what it frames. */
 @Composable
 internal fun ChoiceCard(icon: ImageVector, title: String, detail: String, selected: Boolean, onClick: () -> Unit,
     modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(Tokens.radius2xl)
     Column(modifier.clip(shape)
-        .background(if (selected) Tokens.brand.copy(alpha = if (Tokens.dark) .10f else .06f) else Tokens.card)
-        .border(if (selected) 1.5.dp else 1.dp, if (selected) Tokens.brand else Tokens.border, shape)
-        .clickable(role = Role.RadioButton, onClick = onClick).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.Top) {
-            IconTile(icon, if (selected) Tone.BRAND else Tone.NEUTRAL)
-            Spacer(Modifier.weight(1f))
-            if (selected) Box(Modifier.size(20.dp).clip(CircleShape).background(Tokens.brand), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Check, null, Modifier.size(13.dp), tint = Tokens.onBrand)
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        .background(if (selected) Tokens.muted else Tokens.card)
+        .border(1.dp, if (selected) Tokens.fg.copy(alpha = .5f) else Tokens.border, shape)
+        .clickable(role = Role.RadioButton, onClick = onClick).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(icon, null, Modifier.size(20.dp), tint = if (selected) Tokens.fg else Tokens.mutedFg)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = Tokens.fg)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = Tokens.mutedFg, minLines = 2, maxLines = 2)
         }
     }
 }
 
-/** A collapsible group, like SABER's "Advanced" sidebar section. */
+/** A collapsible row. Groups of these read as one settings list. */
 @Composable
 internal fun Disclosure(title: String, expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier,
     icon: ImageVector? = null, content: @Composable ColumnScope.() -> Unit) {
     GlassCard(modifier.animateContentSize(), padding = 0.dp, spacing = 0.dp) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 16.dp, vertical = 14.dp),
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = onToggle).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            icon?.let { Icon(it, null, Modifier.size(20.dp), tint = Tokens.mutedFg) }
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = Tokens.fg)
-            Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = Tokens.mutedFg)
+            icon?.let { Icon(it, null, Modifier.size(18.dp), tint = Tokens.mutedFg) }
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = Tokens.fg)
+            Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = Tokens.subtle)
         }
         if (expanded) Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
@@ -247,42 +235,40 @@ internal fun Disclosure(title: String, expanded: Boolean, onToggle: () -> Unit, 
 @Composable
 internal fun Divider() = HorizontalDivider(thickness = 1.dp, color = Tokens.border)
 
-/** A score from 0 to 1 as a labelled bar. */
+/** A score from 0 to 1 as a labelled bar. Only a weak score gets colour. */
 @Composable
 internal fun ScoreRow(label: String, value: Float) {
-    val tone = if (value >= .8f) Tone.SUCCESS else if (value >= .5f) Tone.BRAND else Tone.DANGER
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    val low = value < .5f
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Tokens.fg)
-            Text("${(value * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = tone.color())
+            Text("${(value * 100).toInt()}%", style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = if (low) Tokens.destructive else Tokens.mutedFg)
         }
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Tokens.muted)) {
-            Box(Modifier.fillMaxWidth(value.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(tone.color()))
+        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Tokens.muted)) {
+            Box(Modifier.fillMaxWidth(value.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape)
+                .background(if (low) Tokens.destructive else Tokens.fg.copy(alpha = .7f)))
         }
     }
 }
 
-/** A one-line status message, tinted by tone. */
+/** A one-line status message. Neutral messages are plain text; warnings carry their colour. */
 @Composable
 internal fun Notice(text: String, modifier: Modifier = Modifier, tone: Tone = Tone.NEUTRAL, icon: ImageVector? = null) {
     val c = tone.color()
-    val shape = RoundedCornerShape(Tokens.radiusXl)
-    Row(modifier.fillMaxWidth().clip(shape)
-        .background(if (tone == Tone.NEUTRAL) Tokens.muted else c.copy(alpha = .08f))
-        .border(1.dp, if (tone == Tone.NEUTRAL) Tokens.border else c.copy(alpha = .25f), shape)
-        .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         (icon ?: if (tone == Tone.NEUTRAL) Icons.Outlined.Info else Icons.Outlined.ErrorOutline).let {
-            Icon(it, null, Modifier.size(18.dp), tint = if (tone == Tone.NEUTRAL) Tokens.mutedFg else c)
+            Icon(it, null, Modifier.padding(top = 1.dp).size(18.dp), tint = if (tone == Tone.NEUTRAL) Tokens.subtle else c)
         }
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = if (tone == Tone.NEUTRAL) Tokens.fg else c)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = if (tone == Tone.NEUTRAL) Tokens.mutedFg else c)
     }
 }
 
 @Composable
 internal fun BrandSwitch(checked: Boolean, onChange: (Boolean) -> Unit) = Switch(checked, onChange,
-    colors = SwitchDefaults.colors(checkedTrackColor = Tokens.brand, checkedThumbColor = Color.White,
-        checkedBorderColor = Tokens.brand, uncheckedTrackColor = Tokens.muted, uncheckedBorderColor = Tokens.border,
+    colors = SwitchDefaults.colors(checkedTrackColor = Tokens.fg, checkedThumbColor = Tokens.background,
+        checkedBorderColor = Tokens.fg, uncheckedTrackColor = Tokens.muted, uncheckedBorderColor = Tokens.fg.copy(alpha = .16f),
         uncheckedThumbColor = Tokens.subtle))
 
 /** The session's steps. */
@@ -292,24 +278,21 @@ internal val steps = listOf(
 
 internal fun stepName(stage: SessionState) = steps.firstOrNull { it.first == stage }?.second ?: "Home"
 
-/** The current step as a card: name, position badge and a segmented track. */
+/** The current step: its name and a thin track of all steps. */
 @Composable
 internal fun StepCard(title: String, stage: SessionState) {
     val index = steps.indexOfFirst { it.first == stage }.coerceAtLeast(0)
     val recording = stage == SessionState.CAPTURE
-    GlassCard(spacing = 12.dp) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Eyebrow(title)
-                Heading(steps[index].second)
-            }
-            Badge("Step ${index + 1} of ${steps.size}", if (recording) Tone.DANGER else Tone.BRAND)
+            Text(steps[index].second, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium, color = Tokens.fg)
+            Text("${index + 1} of ${steps.size}", style = MaterialTheme.typography.bodySmall, color = Tokens.mutedFg)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             steps.forEachIndexed { i, _ ->
-                Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(when {
-                    i < index -> Tokens.brand.copy(alpha = .45f)
-                    i == index -> if (recording) Tokens.destructive else Tokens.brand
+                Box(Modifier.weight(1f).height(2.dp).clip(CircleShape).background(when {
+                    i == index && recording -> Tokens.tally
+                    i <= index -> Tokens.fg.copy(alpha = if (i == index) 1f else .4f)
                     else -> Tokens.muted
                 }))
             }

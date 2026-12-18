@@ -30,7 +30,7 @@ internal fun ShotOptions(session: SessionController) {
                 session.changeSpec(s.copy(mustVisible=listOfNotNull(ShotPlanner.crops[it]), customReview=true))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Hands may leave frame", Modifier.weight(1f))
+                Text("Hands may leave frame", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Tokens.fg)
                 BrandSwitch("hands" in s.allowedCrop) { allow ->
                     session.changeSpec(s.copy(allowedCrop=if (allow) listOf("hands") else emptyList(), customReview=true))
                 }
@@ -43,7 +43,7 @@ internal fun ShotOptions(session: SessionController) {
             session.changeSpec(s.copy(guidance=if (it == null) Guidance.SPOKEN else Guidance.valueOf(it.uppercase())))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Lock zoom", Modifier.weight(1f))
+            Text("Lock zoom", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Tokens.fg)
             BrandSwitch(s.lockZoom) { session.changeSpec(s.copy(lockZoom=it)) }
         }
         if (s.lockExposure) OutlineButton("Resume auto exposure", {session.changeSpec(s.copy(lockExposure=false))},compact=true)
