@@ -10,6 +10,9 @@
 <meta property="og:image" content="screenshots/banner.png" />
 <meta name="theme-color" content="#EA580C" />
 <link rel="icon" href="screenshots/00-icon-light.png" />
+<link rel="stylesheet" href="jump/jump.css" />
+<script defer src="jump/track.js"></script>
+<script defer src="jump/jump.js"></script>
 <script>
   // Apply a saved choice before the first paint, so a dark-mode visitor never sees a flash of light.
   try { if (localStorage.getItem("solake-theme") === "dark") document.documentElement.dataset.theme = "dark"; } catch (e) {}
@@ -172,8 +175,9 @@
     <h1>Will the jump fit?</h1>
     <p class="lede">Show Solake your widest move. It adjusts the zoom, tells you where to stand and checks the move again before you record.</p>
     <div class="actions">
-      <a class="btn primary" href="https://github.com/princexpoddar/solake/releases/latest">Download APK ↓</a>
-      <a class="btn" href="#demo" id="play-demo">▶ Watch demo · 1:45</a>
+      <a class="btn primary" href="#demo" id="play-demo">▶ Watch demo · 1:45</a>
+      <a class="btn" href="#jump" id="try-jump" hidden>Try the jump</a>
+      <a class="btn" href="https://github.com/princexpoddar/solake/releases/latest">Download APK ↓</a>
       <a class="btn" href="Solake-Writeup.pdf">Write-up</a>
       <a class="btn" href="Solake-Brief.pdf">Brief</a>
       <a class="btn" href="Solake-Pitch.pdf">Pitch deck</a>
@@ -196,6 +200,42 @@
       <div id="screenshots">
         <img class="banner light-only" src="screenshots/banner.png" alt="Solake screens showing shot selection, rehearsal, recording and review" loading="lazy" />
         <img class="banner dark-only" src="screenshots/banner-dark.png" alt="Solake screens showing shot selection, rehearsal, recording and review" loading="lazy" />
+      </div>
+    </div>
+  </section>
+
+  <section id="jump" aria-labelledby="jump-title" hidden>
+    <div class="wrap">
+      <div class="jump-card">
+        <h2 id="jump-title">Can you frame this jump?</h2>
+        <p class="jump-intro">Set your zoom before the skater takes off. Can you keep the whole jump in shot?</p>
+        <div class="jump-views">
+          <figure>
+            <figcaption>Your framing</figcaption>
+            <canvas id="jump-yours" width="960" height="540" tabindex="0" aria-label="Your crop. Drag or use the arrow keys to reposition the shot."></canvas>
+          </figure>
+          <figure id="jump-planned" hidden>
+            <figcaption>Solake’s framing</figcaption>
+            <canvas id="jump-solake" width="960" height="540" aria-label="Solake’s crop of the same frame"></canvas>
+          </figure>
+        </div>
+        <div class="jump-settings">
+          <label for="jump-zoom">Zoom <output id="jump-factor" for="jump-zoom">1.8×</output>
+            <input id="jump-zoom" type="range" min="1" max="2.6" step="0.05" value="1.8" />
+          </label>
+          <label for="jump-time" id="jump-scrub" hidden>Scrub the jump
+            <input id="jump-time" type="range" min="0" value="0" step="1" />
+          </label>
+        </div>
+        <p id="jump-result" role="status">Drag the shot to position the skater.</p>
+        <div class="jump-actions">
+          <button type="button" class="btn primary" id="jump-play">Play the jump</button>
+          <button type="button" class="btn" id="jump-compare" hidden>Compare with Solake</button>
+          <button type="button" class="btn" id="jump-format" aria-pressed="false" hidden>Reel preview · 9:16</button>
+          <button type="button" class="jump-reset" id="jump-reset" hidden>Start over</button>
+        </div>
+        <video id="jump-source" muted playsinline preload="none" src="jump/take.mp4" hidden></video>
+        <small>Footage by <a href="https://www.pexels.com/video/man-jumping-from-his-skateboard-to-another-skateboard-4832020/">Artem Podrez</a>.</small>
       </div>
     </div>
   </section>

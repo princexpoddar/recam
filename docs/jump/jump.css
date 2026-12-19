@@ -1,0 +1,60 @@
+#jump, #try-jump { scroll-margin-top: 76px; }
+#jump { padding: 0 0 36px; }
+#jump [hidden], #jump[hidden], #try-jump[hidden] { display: none; }
+.jump-card {
+  padding: clamp(16px, 3vw, 32px);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+}
+.jump-card h2 { margin: 0 0 6px; }
+.jump-intro, .jump-card small { color: var(--muted-fg); }
+.jump-intro { margin: 0 0 16px; }
+.jump-card small { display: block; margin-top: 16px; }
+.jump-views {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: center;
+  gap: 12px;
+  background: #101112;
+  border-radius: 14px;
+  padding: 12px;
+}
+.jump-views.compare { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.jump-views figure { margin: 0; min-width: 0; }
+.jump-views figcaption {
+  color: #fafafa;
+  font: 600 13px var(--sans);
+  margin: 0 auto 8px;
+}
+.jump-views canvas, .jump-views figcaption { width: 100%; max-width: 720px; }
+.jump-views canvas {
+  display: block;
+  margin: auto;
+  background: #191a1b;
+  border-radius: 5px;
+  aspect-ratio: 16 / 9;
+}
+.jump-views.reel canvas, .jump-views.reel figcaption { max-width: 210px; }
+.jump-views.reel canvas { aspect-ratio: 9 / 16; }
+#jump-yours { cursor: grab; touch-action: pinch-zoom; }
+#jump-yours:active { cursor: grabbing; }
+.jump-settings, .jump-actions { display: flex; align-items: center; gap: 12px 24px; flex-wrap: wrap; }
+.jump-settings { margin-top: 16px; }
+.jump-settings label { flex: 1 1 210px; max-width: 380px; font-weight: 600; }
+.jump-settings output { float: right; font: 14px var(--mono); }
+.jump-settings input { display: block; width: 100%; height: 24px; margin: 0; accent-color: var(--brand); }
+#jump-result { margin: 12px 0; }
+.jump-actions { gap: 8px; }
+.jump-actions button { font-family: inherit; font-size: 14px; cursor: pointer; }
+.jump-actions .btn { padding: 0 15px; height: 42px; }
+.jump-reset { border: 0; background: transparent; color: var(--fg); padding: 10px; text-decoration: underline; }
+#jump-format[aria-pressed="true"] { background: var(--brand-soft); border-color: var(--brand); }
+#jump :focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+@media (max-width: 700px) {
+  .hero .actions:has(#try-jump:not([hidden])) .btn { grid-column: span 3; }
+  #jump .wrap { padding: 0 12px; }
+  .jump-views { padding: 8px; gap: 8px; }
+  .jump-views.compare:not(.reel) { grid-template-columns: minmax(0, 1fr); }
+  .jump-settings label { flex-basis: 130px; }
+}
