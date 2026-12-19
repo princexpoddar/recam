@@ -10,7 +10,11 @@ import com.rehearsecam.contracts.*
 import java.util.Locale
 
 /** All queue mutations run on the main thread. Late completion from interrupted speech is ignored. */
-class VoiceOutput(context: Context, private val torch: (Boolean) -> Unit) : AutoCloseable {
+class VoiceOutput(
+    context: Context,
+    private val canPlay: () -> Boolean,
+    private val torch: (Boolean) -> Unit
+) : AutoCloseable {
     private val handler = Handler(Looper.getMainLooper())
     private val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
     private val tone = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 60) }.getOrNull()
@@ -58,13 +62,13 @@ class VoiceOutput(context: Context, private val torch: (Boolean) -> Unit) : Auto
         }.maxWithOrNull(compareBy<android.speech.tts.Voice>({ it.locale.country == locale.country }, { it.quality }, { -it.latency }))
     }.getOrNull()
     fun speak(item: Utterance) {
-        if (closed) return
+        if (closed || !canPlay()) return
         queuedAt[item] = SystemClock.elapsedRealtime()
         if (queue.offer(item, SystemClock.elapsedRealtime())) { generation++; tts.stop() }
         pump()
     }
     private fun pump() {
-        if (!ready || closed) return
+        if (!ready || closed || !canPlay()) return
         val item = queue.next(SystemClock.elapsedRealtime()) ?: return
         speakingSince = queuedAt.remove(item) ?: SystemClock.elapsedRealtime()
         queuedAt.entries.removeAll { SystemClock.elapsedRealtime()-it.value > 60_000 }
@@ -72,8 +76,16 @@ class VoiceOutput(context: Context, private val torch: (Boolean) -> Unit) : Auto
             queue.done()
         }
     }
-    fun quiet() { generation++; queue.clear(); tts.stop() }
+    fun quiet() {
+        generation++
+        queue.clear()
+        queuedAt.clear()
+        tts.stop()
+        tone?.stopTone()
+        vibrator.cancel()
+    }
     fun cue(critical: Boolean, visual: Boolean, sound: Boolean) {
+        if (closed || !canPlay()) return
         if (sound) tone?.startTone(if (critical) ToneGenerator.TONE_PROP_NACK else ToneGenerator.TONE_PROP_ACK, 100)
         val pattern = if (critical) longArrayOf(0,120,80,120) else longArrayOf(0,60)
         vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))

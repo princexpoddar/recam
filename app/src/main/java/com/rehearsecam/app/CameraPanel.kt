@@ -50,10 +50,15 @@ private const val POSE_SHOOT_SCORE = 82
 
 internal enum class CameraSheet { PLAN, SETTINGS, STUDIO, CHECKS, CREATIVE }
 
+/** Spoken and audible guidance must stop before CameraX opens the recording microphone. */
+internal fun guidanceBlocked(stage: SessionState, isPhoto: Boolean, busy: Boolean): Boolean =
+    stage == SessionState.CAPTURE || (stage == SessionState.ARMED && !isPhoto && busy)
+
 internal class CameraControls(private val scope: kotlinx.coroutines.CoroutineScope) {
     var dictate: (() -> Unit)? by mutableStateOf(null)
     var keyframe: (() -> ByteArray?)? = null
     var say: ((Utterance) -> Unit)? = null
+    var quietGuidance: (() -> Unit)? = null
     var camera by mutableStateOf<DeviceCamera?>(null)
     val ready get() = camera != null
     var cameraPermitted by mutableStateOf(false)
@@ -131,7 +136,12 @@ internal class CameraControls(private val scope: kotlinx.coroutines.CoroutineSco
         busy = true
         countdownJob = scope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
             try {
-                if (delaySeconds == 0) androidx.compose.runtime.withFrameNanos { }
+                quietGuidance?.invoke()
+                if (delaySeconds == 0) {
+                    androidx.compose.runtime.withFrameNanos { }
+                    // Give stopped speaker audio time to drain before opening the recording microphone.
+                    kotlinx.coroutines.delay(200)
+                }
                 for (number in delaySeconds downTo 1) { countdown = number; kotlinx.coroutines.delay(1000) }
                 countdown = 0
                 if (camera !== device || session.state != SessionState.ARMED) { busy = false; return@launch }
@@ -237,9 +247,14 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, m
         perception.preparingVoice = controls.preparingVoice
     }
     var observation by remember { mutableStateOf<FrameObs?>(null) }
-    val voice = remember(context) { com.rehearsecam.voice.VoiceOutput(context) { controls.camera?.torch(it) } }
+    val voice = remember(context, session, controls) {
+        com.rehearsecam.voice.VoiceOutput(context,
+            canPlay = { !guidanceBlocked(session.state, session.spec.isPhoto, controls.busy) },
+            torch = { controls.camera?.torch(it) })
+    }
     LaunchedEffect(voice,session.language) { voice.language(session.language) }
     DisposableEffect(voice,view) {
+        controls.quietGuidance = voice::quiet
         controls.say = { if (session.spec.guidance == Guidance.SPOKEN && !session.plannerOpen && session.profile != Profile.SIGN) voice.speak(it) }
         controls.keyframe = {
             view.bitmap?.let { raw ->
@@ -256,7 +271,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, m
                 } finally { if (bitmap !== scaled) bitmap.recycle(); if (scaled !== raw) scaled.recycle(); raw.recycle() }
             }
         }
-        onDispose { controls.keyframe = null; controls.say = null; voice.close() }
+        onDispose { controls.keyframe = null; controls.say = null; controls.quietGuidance = null; voice.close() }
     }
     LaunchedEffect(stage) { if (stage == SessionState.CAPTURE) voice.quiet() }
     val preflight = remember(perception) { PreflightWindow() }
@@ -301,7 +316,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, m
             if (session.state == SessionState.PREFLIGHT) preflight.update(frame,perception.contrast,session.spec.levelMode)
             observation = frame
             session.observe(frame)
-            val quietTake = session.state == SessionState.CAPTURE && session.spec.silentDuringTake
+            val quietTake = guidanceBlocked(session.state, session.spec.isPhoto, controls.busy)
             val visual = session.profile == Profile.SIGN
             val decision = session.decision
             if (!controls.busy) decision?.camera?.forEach { commands.trySend(session.revision to it) }

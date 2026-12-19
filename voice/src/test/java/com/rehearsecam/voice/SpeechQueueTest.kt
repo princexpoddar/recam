@@ -5,6 +5,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SpeechQueueTest {
+    @Test fun clearingSpeechAtRecordStartDropsCurrentAndPendingWarnings() {
+        val queue = SpeechQueue()
+        val first = Utterance("Step back", Priority.GUIDANCE, "FRAME")
+        val second = Utterance("I've lost you", Priority.CRITICAL, "SUBJECT_LOST")
+        queue.offer(first, 0)
+        assertEquals(first, queue.next(0))
+        queue.offer(second, 1)
+        queue.clear()
+        assertNull(queue.next(2))
+        queue.done()
+        assertNull(queue.next(3))
+        queue.offer(first, 4000)
+        assertEquals(first, queue.next(4000))
+    }
+
     @Test fun criticalInterruptsAndGuidanceRespectsCooldown() {
         val queue = SpeechQueue()
         fun line(p: Priority, code: String) = Utterance(code,p,code)

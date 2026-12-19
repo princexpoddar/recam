@@ -50,6 +50,7 @@ internal fun ColumnScope.ShotOptionsContent(session: SessionController) {
         Choice("Guidance", s.guidance.name.lowercase(), Guidance.entries.map { it.name.lowercase() }) {
             session.changeSpec(s.copy(guidance=if (it == null) Guidance.SPOKEN else Guidance.valueOf(it.uppercase())))
         }
+        if (!s.isPhoto) Caption("Spoken directions pause while filming. Voice commands still work.")
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Lock zoom", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Tokens.fg)
             BrandSwitch(s.lockZoom) { session.changeSpec(s.copy(lockZoom=it)) }

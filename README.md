@@ -30,7 +30,7 @@ Solake checks the **widest move** while there’s still time to change the shot.
 1. Open the camera and choose **Photo** or **Video**. Tap the shutter once the preview is ready.
 2. Open **Describe your shot**. Try “Film my footwork. Start in five seconds and record for thirty seconds.” Or tap **Guide me** to choose framing, start and stop one at a time. Tap **Skip** to keep a setting.
 3. For a tabletop photo, try “Three photos of my watch with no filter.” Tap the watch in the preview to track it. Pick a timer or **When ready** under **Shot options** for hands-free capture.
-4. For a moving shot, **Rehearse** checks your widest move before recording. You can also record immediately. Use **Guidance** to choose visual, spoken or quiet directions.
+4. For a moving shot, **Rehearse** checks your widest move before recording. You can also record immediately. Use **Guidance** to choose visual, spoken or quiet directions before filming. During recording, directions stay on screen and voice commands stay available.
 5. Review clips in **Moments to check**. Photos appear in **Photo studio**. **Touch up** applies the light and colour changes Solake suggests for that photo, and **Adjust** opens sliders for brightness, contrast, highlights, shadows, white and black point, warmth, tint, saturation and sharpness. Edits save as a copy alongside the original.
 
 ### Make several cuts from one take
