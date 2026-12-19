@@ -99,9 +99,11 @@ class FramePerception(private val context: Context) : AutoCloseable {
         val capture = stage == SessionState.CAPTURE
         val rehearsal = stage == SessionState.REHEARSAL
         fun due(last: Long, hz: Int) = last < 0 || (time - last) * hz >= 1000
-        val runPose = due(lastPose, if (rehearsal) 30 else 15)
-        val runHand = !schedule.poseOnly && due(lastHand, if (rehearsal && profile == Profile.SIGN) 15 else 5)
-        val runFace = !schedule.poseOnly && due(lastFace, if (capture) 5 else if (rehearsal) 15 else 7)
+        // While the creator waits for a thumb cue, give hand inference priority over framing checks.
+        val awaitingThumb = stage == SessionState.ARMED && watchGestures && !schedule.poseOnly
+        val runPose = due(lastPose, if (awaitingThumb) 2 else if (rehearsal) 30 else 15)
+        val runHand = !schedule.poseOnly && due(lastHand, if (awaitingThumb) 8 else if (rehearsal && profile == Profile.SIGN) 15 else 5)
+        val runFace = !schedule.poseOnly && due(lastFace, if (awaitingThumb) 1 else if (capture) 5 else if (rehearsal) 15 else 7)
         if (!runPose && !runHand && !runFace) return
         if (objectOnly && lastPose >= 0 && time - lastPose < 90) return
         val detectHands = runHand && (!objectOnly || watchGestures)
@@ -157,7 +159,7 @@ class FramePerception(private val context: Context) : AutoCloseable {
                 }
                 lastFace = time
             }
-            if (profile != Profile.TRAVEL || schedule != ThermalPolicy.FULL) mask = null
+            if (awaitingThumb || profile != Profile.TRAVEL || schedule != ThermalPolicy.FULL) mask = null
             else if (lastMask < 0 || time-lastMask >= (if (capture) 2000 else 1000)) {
                 val masks = segmenter.value.segmentForVideo(mp,time).confidenceMasks().orElse(emptyList())
                 try {

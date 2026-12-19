@@ -64,16 +64,9 @@ internal object CreativeCuts {
     fun follow(frames: List<FrameObs>, offsetNs: Long, ratio: Float, source: Float, tracksObject: Boolean): List<CropKey> {
         val centre = crop(null, ratio, source, false)
         val origin = (frames.firstOrNull()?.tNanos ?: return listOf(centre)) - offsetNs
-        val boxes = frames.map { subject(it, tracksObject) }
-        val xs = nearest(frames.indices.map { i -> boxes[i]?.let { box ->
-            val middle = (box.x0+box.x1)/2
-            if (box.x1-box.x0 <= centre.w || tracksObject) middle else head(frames[i])?.let { (it.x0+it.x1)/2 } ?: middle
-        } }) ?: return listOf(centre)
-        val ys = nearest(frames.indices.map { i -> boxes[i]?.let { box ->
-            val middle = (box.y0+box.y1)/2
-            if (box.y1-box.y0+HEADROOM <= centre.h || tracksObject) middle
-            else (head(frames[i])?.y0 ?: box.y0) - HEADROOM + centre.h/2
-        } }) ?: return listOf(centre)
+        val targets = frames.map { frame -> subjectCrop(frame, centre, tracksObject) }
+        val xs = nearest(targets.map { it?.cx }) ?: return listOf(centre)
+        val ys = nearest(targets.map { it?.cy }) ?: return listOf(centre)
         val seconds = frames.map { (it.tNanos-origin)/1e9 }
         fun inside(value: Float, size: Float) = value.coerceIn(size/2, maxOf(size/2, 1f-size/2))
         val cx = smooth(xs.map { inside(it, centre.w) }, seconds, centre.w*.08f)
@@ -82,6 +75,18 @@ internal object CreativeCuts {
             centre.copy(tNanos = frames[i].tNanos-origin, cx = inside(cx[i], centre.w), cy = inside(cy[i], centre.h))
         }
         return if (keys.first().tNanos > 0) listOf(keys.first().copy(tNanos = 0)) + keys else keys
+    }
+
+    /** Live previews and saved crops use the same subject, headroom and frame boundaries. */
+    fun subjectCrop(frame: FrameObs, centre: CropKey, tracksObject: Boolean): CropKey? {
+        val box = subject(frame, tracksObject) ?: return null
+        val face = if (tracksObject) null else head(frame)
+        val middleX = (box.x0 + box.x1) / 2
+        val x = if (box.x1 - box.x0 > centre.w && face != null) (face.x0 + face.x1) / 2 else middleX
+        val y = if (box.y1 - box.y0 + HEADROOM > centre.h && !tracksObject)
+            (face?.y0 ?: box.y0) - HEADROOM + centre.h / 2 else (box.y0 + box.y1) / 2
+        return centre.copy(cx = x.coerceIn(centre.w / 2, 1 - centre.w / 2),
+            cy = y.coerceIn(centre.h / 2, 1 - centre.h / 2))
     }
 
     fun subject(frame: FrameObs, tracksObject: Boolean): NormRect? =

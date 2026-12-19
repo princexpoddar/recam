@@ -29,7 +29,7 @@ object ShotPlanner {
             VideoStart.MANUAL -> null
             VideoStart.TIMER -> "Start in ${s.delaySeconds}s"
             VideoStart.FRAMED -> "Start when framed"
-            VideoStart.THUMB -> "Start on thumbs-up"
+            VideoStart.THUMB -> if (s.afterThumbSeconds > 0) "Start ${s.afterThumbSeconds}s after thumbs-up" else "Start on thumbs-up"
         },
         if (s.isPhoto) null else when (s.videoStop) {
             VideoStop.MANUAL -> "Stop with button"

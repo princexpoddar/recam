@@ -3,6 +3,8 @@ package com.rehearsecam.export
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Matrix
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.MediaStore
@@ -62,6 +64,24 @@ suspend fun videoInfo(context: Context, source: Uri): VideoInfo = withContext(Di
             VideoInfo(if (rotated) h else w, if (rotated) w else h, field(MediaMetadataRetriever.METADATA_KEY_DURATION).toLong())
         } finally { reader.release() }
     }
+/** A trim between two frames of a low-FPS take cannot produce a video sample for the muxer. */
+private suspend fun hasVideoFrame(context: Context, source: Uri, startMs: Long, endMs: Long) =
+    withContext(Dispatchers.IO) {
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(context, source, null)
+            val track = (0 until extractor.trackCount).firstOrNull {
+                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+            } ?: return@withContext false
+            extractor.selectTrack(track)
+            extractor.seekTo(startMs * 1000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            while (extractor.sampleTime >= 0 && extractor.sampleTime < startMs * 1000) {
+                if (!extractor.advance()) return@withContext false
+            }
+            extractor.sampleTime in (startMs * 1000) until (endMs * 1000)
+        } finally { extractor.release() }
+    }
+
 suspend fun exportTake(context: Context, source: Uri, report: TakeReport, aspect: Aspect,
     solve: (Aspect, Int, Int) -> List<CropKey>): Uri =
     exportVersion(context, source, report, aspect, "Reframe", solve = solve)
@@ -79,6 +99,9 @@ suspend fun exportVersion(context: Context, source: Uri, report: TakeReport, asp
     }
     val start = report.inMs.coerceIn(0,(duration-1).coerceAtLeast(0))
     val end = report.outMs.takeIf { it > start }?.coerceAtMost(duration) ?: duration
+    if (start > 0 || end < duration) require(hasVideoFrame(context, source, start, end)) {
+        "No video frame in that trim. Include more of the take."
+    }
     val clip = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()
     val colour = look?.let(::videoMatrix)
     val effects = listOfNotNull(CropMotion(keys,start,width.toFloat()/height),

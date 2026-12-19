@@ -128,7 +128,7 @@ private fun TopBar(session: SessionController, controls: CameraControls, modifie
                 controls.handsFreeOn = !controls.handsFreeOn
                 context.getSharedPreferences("camera-guidance", android.content.Context.MODE_PRIVATE).edit()
                     .putBoolean("hands-free", controls.handsFreeOn).apply()
-                controls.message = if (controls.handsFreeOn) "Listening for commands" else "Hands-free voice off"
+                controls.message = if (controls.handsFreeOn) "Preparing voice…" else "Hands-free voice off"
             }
         }
         Spacer(Modifier.weight(1f))
@@ -169,7 +169,7 @@ private fun nextTimer(s: ShotSpec): ShotSpec = if (s.isPhoto) when {
     s.videoStart == VideoStart.MANUAL -> s.copy(videoStart = VideoStart.TIMER, delaySeconds = 3)
     s.videoStart == VideoStart.TIMER && s.delaySeconds < 10 -> s.copy(delaySeconds = 10)
     s.videoStart == VideoStart.TIMER -> s.copy(videoStart = VideoStart.FRAMED)
-    s.videoStart == VideoStart.FRAMED -> s.copy(videoStart = VideoStart.THUMB)
+    s.videoStart == VideoStart.FRAMED -> s.copy(videoStart = VideoStart.THUMB, afterThumbSeconds = 0)
     else -> s.copy(videoStart = VideoStart.MANUAL)
 }
 
@@ -235,7 +235,7 @@ private fun StageActions(session: SessionController, controls: CameraControls, s
         stage == CAPTURE -> when (spec.videoStop) {
             VideoStop.TIMED -> "Recording for ${spec.stopAfterSeconds} s"
             VideoStop.PALM -> "Hold an open palm for 3 s to stop"
-            VideoStop.MANUAL -> "Tap stop or press a volume button"
+            VideoStop.MANUAL -> if (controls.voiceReady && controls.handsFreeOn) "Say “stop recording” or tap stop" else "Tap stop or press a volume button"
         }
         stage == REHEARSAL && session.canRecordAnyway ->
             "Framing hasn't passed after ${session.failedChecks} checks. Record anyway and the review marks every moment out of frame"
@@ -426,8 +426,9 @@ private fun LastPhoto(uri: android.net.Uri?, open: () -> Unit) {
     }
     Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = .14f))
         .border(2.dp, Color.White.copy(alpha = if (thumb != null) .9f else 0f), CircleShape)
-        .clickable(enabled = uri != null, role = Role.Button, onClickLabel = "Open photo studio", onClick = open)
-        .semantics { contentDescription = if (uri != null) "Last photo" else "No photo yet" }) {
+        .clickable(role = Role.Button, onClickLabel = "Open studio", onClick = open)
+        .semantics { contentDescription = if (uri != null) "Last photo" else "Open studio" }) {
+        if (thumb == null) Icon(Icons.Outlined.Collections, null, Modifier.align(Alignment.Center), tint = Color.White)
         thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
     }
 }
@@ -451,7 +452,12 @@ private fun CameraSheets(session: SessionController, controls: CameraControls, s
         Text("Plan your shot", style = MaterialTheme.typography.titleLarge, color = Tokens.fg)
         Caption("Say or type what you're filming. Solake sets the framing, timer and stop for you.")
         PlanContent(session, controls, planShot)
-        Caption(ShotPlanner.describe(session.spec))
+        if (session.spec.videoStart == VideoStart.THUMB && !session.spec.isPhoto && session.regionToMark == null) {
+            PrimaryButton("Arm thumbs-up start", {
+                session.showPlanner(false)
+                controls.beginVideo(session)
+            }, enabled = controls.ready && !controls.busy && !controls.planning)
+        }
         OutlineButton(session.regionToMark?.let { "Mark $it in camera" } ?: "Done", { session.showPlanner(false) })
     }
     when (controls.sheet) {
@@ -480,8 +486,9 @@ private fun CameraSheets(session: SessionController, controls: CameraControls, s
                 session.restartCamera(controls.camera?.profile)
             }, enabled = !controls.busy)
         }
-        CameraSheet.STUDIO -> session.studioPhoto?.let { uri ->
-            Sheet({ controls.sheet = null }) {
+        CameraSheet.STUDIO -> Sheet({ controls.sheet = null }) {
+            StudioVideoLibrary()
+            session.studioPhoto?.let { uri ->
                 PhotoStudio(uri, controls, session.language, session.studioSpec)
                 // A single photo's cuts are shown in the studio card, with the current edit applied.
                 if (session.orientationCuts.size > 2) {
@@ -497,7 +504,7 @@ private fun CameraSheets(session: SessionController, controls: CameraControls, s
                     session.bestPhotos.forEachIndexed { i, (photo, rank) -> PhotoPreview(photo, "${i + 1}. ${rank.reason}") }
                 }
             }
-        } ?: run { controls.sheet = null }
+        }
         CameraSheet.CHECKS -> if (stage == PREFLIGHT) Sheet({ controls.sheet = null }) {
             PreflightPanel(context, session, controls, env.preflight, env.portrait) { MicrophoneRoute(context) }
             PrimaryButton("Continue", { controls.sheet = null; session.advance() }, enabled = controls.preflightOk && controls.ready)

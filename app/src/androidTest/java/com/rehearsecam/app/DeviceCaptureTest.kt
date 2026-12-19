@@ -74,6 +74,41 @@ class DeviceCaptureTest {
         waitFor(20_000) { ui.runOnUiThread { !session.checkingMovement && session.moveCheck.isNotEmpty() } }
     }
 
+    @Test fun plannedThumbStartArmsAndBothFormatsSaveToStudio() {
+        action("Studio tools")
+        ui.onNode(isToggleable()).performSemanticsAction(SemanticsActions.OnClick)
+        action("Back to camera")
+        action("Describe your shot")
+        ui.onNode(hasSetTextAction()).performTextInput("when I show thumb, start after 3 seconds and when palm is shown, stop it")
+        action("Apply")
+        waitFor(10_000) { ui.onAllNodes(hasText("Start 3s after thumbs-up", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        action("Arm thumbs-up start")
+        ui.onAllNodesWithText("Hold a thumbs-up to start").onFirst().assertExists()
+        // The virtual camera has no hands. Use the armed screen's explicit manual override.
+        action("Record now")
+        val session = ui.runOnUiThread { androidx.lifecycle.ViewModelProvider(ui.activity)[SessionController::class.java] }
+        waitFor(120_000) { ui.runOnUiThread { session.recordedMs >= 1200 } }
+        waitFor(45_000) {
+            listOf("16:9", "9:16").all { label ->
+                ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        action("Stop recording")
+        waitFor(120_000) { ui.runOnUiThread { session.savedVersions.size == 2 || session.versionErrors.isNotEmpty() } }
+        val cuts = ui.runOnUiThread { session.savedVersions.toMap() }
+        val context = ui.activity.applicationContext
+        try {
+            assertEquals(ui.runOnUiThread { session.versionErrors.toString() }, setOf(Version.WIDE, Version.VERTICAL), cuts.keys)
+            for ((version, saved) in cuts) {
+                val info = kotlinx.coroutines.runBlocking { com.rehearsecam.export.videoInfo(context, saved.uri) }
+                assertEquals(version == Version.VERTICAL, info.height > info.width)
+            }
+            action("Another take")
+            action("Open studio")
+            waitFor(10_000) { ui.onAllNodes(hasText("Vertical reel ·", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        } finally { cuts.values.forEach { context.contentResolver.delete(it.uri, null, null) } }
+    }
+
     @Test fun volumeKeyTemporarilyTakesOverHandsFreeVoice() {
         action("Settings")
         fun waitForCaption(prefix: String, timeoutMs: Long = 30_000) = waitFor(timeoutMs) {
@@ -119,6 +154,9 @@ class DeviceCaptureTest {
             }
             waitFor(60_000) { ui.onAllNodesWithContentDescription("Stop recording").fetchSemanticsNodes().isNotEmpty() }
             waitFor(90_000) { ui.runOnUiThread { controller.recordedMs >= 2200 } }
+            waitFor(90_000) {
+                ui.onAllNodes(hasText("Say “stop recording” or tap stop")).fetchSemanticsNodes().isNotEmpty()
+            }
             demoShot("05-capture")
             action("Stop recording")
             waitFor(60_000) { ui.onAllNodesWithText("Another take").fetchSemanticsNodes().isNotEmpty() }
@@ -136,9 +174,18 @@ class DeviceCaptureTest {
                 assertTrue(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() >= 1000)
                 assertNotNull(retriever.getFrameAtTime(500_000,MediaMetadataRetriever.OPTION_CLOSEST_SYNC))
             } finally { retriever.release() }
+            // Virtual cameras can leave a long gap after the first frame. Trim from a real sample.
+            val extractor = android.media.MediaExtractor()
+            val trimStart = try {
+                extractor.setDataSource(context, uri, null)
+                extractor.selectTrack((0 until extractor.trackCount).first {
+                    extractor.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("video/") == true
+                })
+                if (extractor.advance()) extractor.sampleTime / 1000 else 0L
+            } finally { extractor.release() }
             for (aspect in com.rehearsecam.contracts.Aspect.entries) {
                 val portrait = aspect == com.rehearsecam.contracts.Aspect.VERTICAL_9_16
-                val report = com.rehearsecam.contracts.TakeReport(emptyMap(),emptyList(),null,"",100,1200,0f)
+                val report = com.rehearsecam.contracts.TakeReport(emptyMap(),emptyList(),null,"",trimStart,trimStart + 1100,0f)
                 val exported = kotlinx.coroutines.runBlocking {
                     exportTake(context,uri,report,aspect) { _, w, h ->
                         val ratio = (if (portrait) 9f/16 else 16f/9) * h / w

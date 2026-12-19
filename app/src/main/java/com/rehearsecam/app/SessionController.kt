@@ -124,6 +124,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
     var reference by mutableStateOf<com.rehearsecam.perception.ShotReference?>(null)
     var referenceRegion by mutableStateOf<NormRect?>(null)
     var dualPreview by mutableStateOf(false)
+    internal val showFormatPreviews get() = dualPreview && state in listOf(SETUP, REHEARSAL, ARMED, CAPTURE)
     var moveCheck by mutableStateOf("")
     var checkingMovement by mutableStateOf(false)
     internal var reviewedSpec = spec
@@ -539,6 +540,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         advance()
         val result = report?.withinClip(duration) ?: return
         report = result
+        if (dualPreview) saveVersions(context, uri, result, listOf(Version.WIDE, Version.VERTICAL))
         archive?.submit { endTake(uri, result, duration) }
         val sessionId = id
         val captured = reviewedFrames

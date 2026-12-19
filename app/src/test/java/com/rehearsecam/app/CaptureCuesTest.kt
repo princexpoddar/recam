@@ -50,6 +50,27 @@ class CaptureCuesTest {
         assertEquals(START,read(26,true))
     }
 
+    @Test fun thumbHoldSurvivesSparseFreshObservations() {
+        fun read(t: Int) = cues.update(SessionState.ARMED, VideoStart.THUMB, VideoStop.PALM,
+            frame(t, Gesture.THUMB_UP), false)
+        assertEquals(NONE, read(0))
+        assertEquals(NONE, read(5))
+        assertEquals(START, read(10))
+    }
+
+    @Test fun realThumbConfidenceTraceStartsOnceAfterAHold() {
+        // Scores from the bundled gesture.task on MediaPipe's thumb_up.jpg at 5 Hz.
+        val scores = listOf(.744f, .696f, .688f, .688f, .687f, .687f)
+        val signals = scores.mapIndexed { index, score ->
+            cues.update(SessionState.ARMED, VideoStart.THUMB, VideoStop.PALM,
+                frame(index * 2, Gesture.THUMB_UP, score = score), false)
+        }
+        assertEquals(listOf(NONE, NONE, NONE, NONE, START, NONE), signals)
+        cues.reset()
+        for (i in 0..10) assertEquals(NONE, cues.update(SessionState.ARMED, VideoStart.THUMB, VideoStop.PALM,
+            frame(i * 2, Gesture.THUMB_UP, score = .6f), false))
+    }
+
     @Test fun thumbMustMatchTheSelectedStart() {
         fun read(t: Int, waiting: VideoStart?) =
             cues.update(SessionState.ARMED,waiting,VideoStop.MANUAL,frame(t,Gesture.THUMB_UP),false)

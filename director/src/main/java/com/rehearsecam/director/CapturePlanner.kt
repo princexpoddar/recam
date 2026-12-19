@@ -37,7 +37,7 @@ object CapturePlanner {
     private val negative = Regex("""\b(?:never|no|not|don't|dont|without|disable|cancel|remove)\b|नहीं""")
     private val byButton = Regex("""\b(?:tap|press|button|manual|manually|myself|on demand)\b""")
     private val framed = Regex("""\b(?:when framed|in (?:the )?frame|in view|centred|centered|fully visible|when steady|when ready|once framed|in position|automatically)\b|अपने आप""")
-    private val thumb = Regex("""\bthumbs? up\b""")
+    private val thumb = Regex("""\b(?:thumbs? up|(?:show|raise|hold) (?:my |a )?thumb|thumb is (?:shown|raised))\b""")
     private val palm = Regex("""\b(?:open (?:my )?hand|palm)\b|हथेली""")
     private val scene = Regex("""\b(?:practice|dance|dancing|jump|audition|workout|travel|trip|vlog|talk|interview|recipe|cooking|sign language|product|selfie|bottle|watch|headshot|outfit|portrait|footwork|full body|close up|waist up|hands only|feet only)\b""")
 
@@ -81,14 +81,14 @@ object CapturePlanner {
         val base = visual?.shot ?: current
         // A timer mentioned while planning video must never leak into the next photo.
         var shot = base.copy(trigger = current.trigger, videoStart = current.videoStart, videoStop = current.videoStop,
-            delaySeconds = current.delaySeconds, stopAfterSeconds = current.stopAfterSeconds)
+            afterThumbSeconds = current.afterThumbSeconds, delaySeconds = current.delaySeconds, stopAfterSeconds = current.stopAfterSeconds)
         val ask = linkedSetOf<PlanQuestion>()
         val notes = mutableListOf<String>()
         var startAnswered = false
         var stopAnswered = false
-        fun start(mode: VideoStart, delay: Int = shot.delaySeconds) {
+        fun start(mode: VideoStart, delay: Int = shot.delaySeconds, afterThumb: Int = 0) {
             startAnswered = true
-            shot = if (!shot.isPhoto) shot.copy(videoStart = mode, delaySeconds = delay)
+            shot = if (!shot.isPhoto) shot.copy(videoStart = mode, delaySeconds = delay, afterThumbSeconds = afterThumb)
                 else shot.copy(trigger = when (mode) {
                     VideoStart.TIMER -> Trigger.TIMER
                     VideoStart.FRAMED -> Trigger.WHEN_READY
@@ -140,6 +140,14 @@ object CapturePlanner {
         val range = Regex("""\b(?:\d+|$numberPattern)(?: seconds?| minutes?)? (?:or|to) (?:\d+|$numberPattern)\b""").containsMatchIn(text)
         val delay = if (range) null else delays.singleOrNull()?.let(::seconds) ?: singleNumber?.takeIf { startReply }
         val length = if (range) null else lengths.singleOrNull()?.let(::seconds) ?: singleNumber?.takeIf { stopReply }
+        // A condition can precede its verb: "when I show my thumb, start ... and when my palm is shown, stop".
+        val clauses = text.split(Regex("""\band\b|[.;]"""))
+        val thumbStart = thumb.containsMatchIn(startText) || clauses.any {
+            startWord.containsMatchIn(it) && thumb.containsMatchIn(it) && !endWord.containsMatchIn(it)
+        }
+        val palmEnding = clauses.any {
+            endWord.containsMatchIn(it) && palm.containsMatchIn(it) && !negative.containsMatchIn(it)
+        }
         val wantsStart = startAt != null || startReply || "timer" in startText || "टाइमर" in startText ||
             thumb.containsMatchIn(startText) || framed.containsMatchIn(startText) && ("when" in startText || "once" in startText || "automatically" in startText || "अपने आप" in startText)
         val cue = framed.containsMatchIn(if ("when " in startText && "when ready" !in startText &&
@@ -149,10 +157,10 @@ object CapturePlanner {
         when {
             negatesStart && (startAt != null || "timer" in startText || thumb.containsMatchIn(startText)) -> start(VideoStart.MANUAL)
             delays.isNotEmpty() || delay != null -> {
-                if (delay != null && delay in 1..60 && delays.size <= 1) start(VideoStart.TIMER,delay)
+                if (delay != null && delay in 1..60 && delays.size <= 1) start(if (thumbStart && !shot.isPhoto) VideoStart.THUMB else VideoStart.TIMER, delay, if (thumbStart) delay else 0)
                 else { start(VideoStart.MANUAL); ask += PlanQuestion.DELAY; notes += "Choose a delay of 1 to 60 seconds." }
             }
-            thumb.containsMatchIn(startText) && !shot.isPhoto -> start(VideoStart.THUMB)
+            thumbStart && !shot.isPhoto -> start(VideoStart.THUMB)
             wantsStart && cue -> start(VideoStart.FRAMED)
             (wantsStart || text == "on tap" || text == "manual") && byButton.containsMatchIn(startText) -> start(VideoStart.MANUAL)
             "timer" in startText || "टाइमर" in startText -> start(VideoStart.TIMER,3)
@@ -165,7 +173,7 @@ object CapturePlanner {
             }
         }
 
-        val palmStop = palm.containsMatchIn(stopText) || text == "hold palm 3s"
+        val palmStop = palmEnding || palm.containsMatchIn(stopText) || text == "hold palm 3s"
         val noStop = negative.containsMatchIn(stopText) || text.contains("keep recording") ||
             text.contains("no time limit") || (palm.containsMatchIn(text) && negative.containsMatchIn(text)) ||
             Regex("""\b(?:don't|do not|never) (?:record|film|shoot) for\b""").containsMatchIn(text)

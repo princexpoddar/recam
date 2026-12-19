@@ -62,6 +62,8 @@ internal class CameraControls(private val scope: kotlinx.coroutines.CoroutineSco
     var message by mutableStateOf("")
     var listening by mutableStateOf(false)
     var handsFree by mutableStateOf(false)
+    var planning by mutableStateOf(false)
+    var voiceReady by mutableStateOf(false)
     var preparingVoice by mutableStateOf(false)
     /** Whether the pose picker strip is open. */
     var poseStrip by mutableStateOf(false)
@@ -225,7 +227,8 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, m
     SideEffect {
         perception.state = stage
         perception.profile = session.profile
-        perception.studioPreview = (session.dualPreview || session.reference != null) && stage in listOf(SessionState.SETUP, SessionState.REHEARSAL) && !thermal.poseOnly
+        perception.studioPreview = !thermal.poseOnly && (session.showFormatPreviews ||
+            session.reference != null && stage in listOf(SessionState.SETUP, SessionState.REHEARSAL))
         perception.objectRegion = session.spec.objectRegion.takeIf { session.spec.tracksObject || session.profile == Profile.COOKING }
             ?: session.referenceRegion.takeIf { session.reference != null }
         perception.objectOnly = session.spec.subject == Subject.OBJECT
@@ -307,7 +310,7 @@ internal fun CameraPanel(controls: CameraControls, session: SessionController, m
                     frame, decision?.framingReady == true)
                 controls.palmSeconds = controls.cues.palmSeconds
                 when (signal) {
-                    CaptureCues.Signal.START -> controls.start(session)
+                    CaptureCues.Signal.START -> controls.start(session, if (controls.waiting == VideoStart.THUMB) session.spec.afterThumbSeconds else 0)
                     CaptureCues.Signal.STOP -> controls.stop()
                     CaptureCues.Signal.NONE -> Unit
                 }

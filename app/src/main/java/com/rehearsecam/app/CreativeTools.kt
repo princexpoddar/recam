@@ -48,7 +48,8 @@ internal fun StudioTools(session: SessionController, controls: CameraControls, d
         Text("Preview both formats", Modifier.weight(1f))
         BrandSwitch(session.dualPreview) { session.dualPreview = it; session.moveCheck = ""; session.checkingMovement = false }
     }
-    Caption("See the widest 16:9 and 9:16 crops your current framing allows.")
+    Caption(if (session.spec.isPhoto) "See the landscape and vertical crops before shooting."
+        else "Save both landscape and vertical videos automatically after the take.")
     if (session.dualPreview) OutlineButton("Check my widest move", {
         session.moveCheck = ""
         session.checkingMovement = true
@@ -137,9 +138,9 @@ internal fun fitReference(box: NormRect, referenceAspect: Float, previewAspect: 
 @Composable
 internal fun StudioOverlay(session: SessionController, perception: FramePerception, frame: FrameObs?) {
     val reference = session.reference
-    val dual = session.dualPreview && session.state in listOf(SessionState.SETUP, SessionState.REHEARSAL)
+    val dual = session.showFormatPreviews
     if (reference == null && !dual) return
-    val observed = frame?.objectBox ?: session.decision?.envelope
+    val observed = frame?.let { CreativeCuts.subject(it, session.spec.tracksObject) } ?: session.decision?.envelope
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val aspect = maxWidth.value / maxHeight.value
         val image by perception.studioImage.collectAsState()
@@ -206,7 +207,8 @@ internal fun StudioOverlay(session: SessionController, perception: FramePercepti
                 val bitmap = image
                 if (bitmap != null) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for ((ratio, label) in listOf(16f/9 to "16:9", 9f/16 to "9:16")) {
-                        val key = CreativeCuts.crop(observed, ratio, bitmap.width.toFloat()/bitmap.height, false)
+                        val centre = CreativeCuts.crop(null, ratio, bitmap.width.toFloat()/bitmap.height, false)
+                        val key = frame?.let { CreativeCuts.subjectCrop(it, centre, session.spec.tracksObject) } ?: centre
                         CropPreview(bitmap, key, ratio, label, frame?.frontCamera == true)
                     }
                 }

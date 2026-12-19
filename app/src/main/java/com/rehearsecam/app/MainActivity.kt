@@ -86,6 +86,7 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val controls = rememberCameraControls(stage !in listOf(IDLE, REVIEW), session)
     BackHandler(enabled = stage != IDLE) {
+        if (stage == REVIEW && session.exportingVersion != null) return@BackHandler
         if (controls.countdown > 0) controls.cancelStart(session)
         else if (!controls.busy) {
             when {
@@ -100,7 +101,10 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
     val planShot: (String) -> Unit = { text ->
         editJob?.cancel()
         editJob = scope.launch {
-            editShot(text, session, if (director.available) { prompt -> director.turn(prompt) } else null)
+            controls.planning = true
+            try {
+                editShot(text, session, if (director.available) { prompt -> director.turn(prompt) } else null)
+            } finally { controls.planning = false }
             if (!session.plannerOpen && session.state == SETUP) controls.message = ShotPlanner.describe(session.spec)
         }
     }
@@ -118,6 +122,7 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
     // Hands-free speech runs all the time, so only short grammar commands act; anything else is ignored.
     val heard: (String) -> Unit = { text ->
         if (!session.plannerOpen && controls.sheet == null) session.parse(text)?.let { command ->
+            if (session.state == CAPTURE && command != Command.Stop) return@let
             controls.message = "Heard \"$text\""
             dispatch(command,session,controls,scope)
         }
@@ -144,11 +149,11 @@ internal fun SessionScreen(session: SessionController = viewModel()) {
             }
             REVIEW -> Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())
                 .padding(horizontal = Tokens.gutter, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                AppHeader { OutlineButton("Back to camera", session::advance, enabled = !controls.busy, compact = true) }
+                AppHeader { OutlineButton("Back to camera", session::advance, enabled = !controls.busy && session.exportingVersion == null, compact = true) }
                 Text("Review", style = MaterialTheme.typography.headlineMedium, color = Tokens.fg)
                 session.report?.let { ReviewPanel(session, it, if (director.available) { prompt -> director.turn(prompt) } else null) }
                 if (controls.message.isNotBlank()) Caption(controls.message)
-                PrimaryButton("Another take", session::advance, enabled = !controls.busy)
+                PrimaryButton("Another take", session::advance, enabled = !controls.busy && session.exportingVersion == null)
                 InputPanel(controls, session.language, stage, submit, heard, false, ui = false)
             }
             else -> CameraScreen(session, controls, scope, videoAction, planShot, submit, heard, setLevel)

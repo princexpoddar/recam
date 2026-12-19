@@ -54,6 +54,32 @@ class OfflineVoiceTest {
         } finally { onUi { input.close() } }
     }
 
+    @Test fun spokenStart() = checkPhrase(Locale.ENGLISH, "start-en.pcm", false, "start")
+
+    @Test fun stopFromRecordingPcmWithoutOpeningAnotherMicrophone() = checkRecordedStop(16000)
+
+    @Test fun stopFromNarrowbandCameraRecording() = checkRecordedStop(8000)
+
+    private fun checkRecordedStop(rate: Int) {
+        val results = LinkedBlockingQueue<String>()
+        val stream = RecordingSpeech()
+        val input = OnDeviceInput(app, { words, _ -> results.add(words) }, {}, {}, { _, _ -> }) {
+            error("During a take the recorder owns the microphone")
+        }
+        try {
+            onUi { input.handsFree(Locale.ENGLISH, stream) }
+            val original = device.context.assets.open("stop-en.pcm").use { it.readBytes() }
+            val pcm = if (rate == 16000) original else ByteArray(original.size / 2) { i ->
+                original[(i / 2) * 4 + i % 2]
+            }
+            for (offset in pcm.indices step 8000) {
+                val bytes = ByteBuffer.wrap(pcm, offset, minOf(8000, pcm.size - offset))
+                stream.accept(bytes.order(ByteOrder.LITTLE_ENDIAN), rate, 1)
+            }
+            assertEquals("stop", results.poll(90, TimeUnit.SECONDS))
+        } finally { onUi { input.close() } }
+    }
+
     @Test fun englishHandsFree() = checkPhrase(Locale.ENGLISH, "photos-david-en.pcm", false, "take three photos")
     @Test fun englishCommandAfterUnrelatedSpeech() = checkPhrase(Locale.ENGLISH, "photos-en.pcm", false, "take three photos")
     @Test fun hindiPushToTalk() = checkPhrase(Locale.forLanguageTag("hi-IN"), "again-hi.pcm", true, "फिर से")

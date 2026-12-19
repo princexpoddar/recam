@@ -68,7 +68,7 @@ class OnDeviceInput internal constructor(
     private var model: Model? = null
     private var modelLanguage: String? = null
 
-    private class Request(val locale: Locale, val held: Boolean) {
+    private class Request(val locale: Locale, val held: Boolean, val recording: RecordingSpeech? = null) {
         @Volatile var cancelled = false
         @Volatile var released = false
     }
@@ -80,11 +80,11 @@ class OnDeviceInput internal constructor(
 
     fun release() { current?.takeIf { it.held }?.released = true }
 
-    fun handsFree(language: Locale?) {
+    fun handsFree(language: Locale?, recording: RecordingSpeech? = null) {
         always = language
         if (current?.held == true) return
         if (language == null) cancel()
-        else if (current?.locale != language) listen(language, false)
+        else if (current?.locale != language || current?.recording !== recording) listen(language, false, recording)
     }
 
     /** Release both input modes on background, countdown or capture. Drop any pending commands. */
@@ -99,10 +99,10 @@ class OnDeviceInput internal constructor(
         state(VoiceState.IDLE)
     }
 
-    private fun listen(language: Locale, held: Boolean) {
+    private fun listen(language: Locale, held: Boolean, recording: RecordingSpeech? = null) {
         if (closed) return
         current?.cancelled = true
-        val request = Request(language, held)
+        val request = Request(language, held, recording)
         current = request
         state(VoiceState.PREPARING)
         worker.execute {
@@ -116,7 +116,10 @@ class OnDeviceInput internal constructor(
                         model = loadSpeechModel(app, language)
                         modelLanguage = language.language
                     }
-                    if (!request.cancelled && !request.released) decode(request, requireNotNull(model))
+                    if (!request.cancelled && !request.released) {
+                        if (recording == null) decode(request, requireNotNull(model))
+                        else decodeTake(request, requireNotNull(model), recording)
+                    }
                 }
                 main.post {
                     if (current === request) {
@@ -131,6 +134,27 @@ class OnDeviceInput internal constructor(
                 failed(request, failure)
             }
         }
+    }
+
+    private fun decodeTake(request: Request, model: Model, stream: RecordingSpeech) {
+        var decoder: Recognizer? = null
+        try {
+            while (!request.cancelled) {
+                val block = stream.next() ?: continue
+                val recognizer = decoder ?: Recognizer(model, block.sampleRate.toFloat(),
+                    JSONArray(Grammar.speechPhrases(request.locale.language)).toString()).also {
+                    decoder = it
+                    it.setEndpointerDelays(1f, .4f, 8f)
+                    main.post { if (current === request) state(VoiceState.LISTENING) }
+                }
+                if (recognizer.acceptWaveForm(block.mono, block.mono.size)) {
+                    val words = JSONObject(recognizer.result).optString("text").trim()
+                    if (Grammar.parse(words) == com.rehearsecam.contracts.Command.Stop) {
+                        main.post { if (current === request) text(words, false) }
+                    }
+                }
+            }
+        } finally { decoder?.close() }
     }
 
     private fun decode(request: Request, model: Model) {

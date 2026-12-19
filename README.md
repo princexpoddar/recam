@@ -63,7 +63,9 @@ The Compose screenshot tests use a simulated camera preview and sample review da
 Planning never starts the camera recording. If you ask for an ending Solake can’t detect, like the end of a song, it keeps your framing and offers stop options.
 
 - **Start** by tapping, after a countdown, once the subject stays in frame, or with a held thumbs-up. Arm the last two from the preview. You can record immediately or go back.
-- **Stop** by tapping or pressing a volume button. A timed stop counts recorded video, excluding the start delay. Palm stop is off by default. If enabled, hold the same open palm for three seconds. Lower it during the countdown to keep filming.
+- For a delayed gesture start, type “When I show my thumb, start after three seconds and when my palm is shown, stop.” Tap **Apply**, check the plan, then tap **Arm thumbs-up start**. Hold a thumbs-up until the countdown begins.
+- **Stop** by tapping, pressing a volume button or saying “stop recording” with hands-free voice enabled. A timed stop counts recorded video, excluding the start delay. Palm stop is off by default. If enabled, hold the same open palm for three seconds. Lower it during the countdown to keep filming.
+- With **Preview both formats** enabled for video, Review saves the landscape and vertical files automatically. Open the studio beside the shutter to play recent exports.
 
 The shot planner understands common English and Hindi requests offline. With the optional local director model installed, it can also interpret broader descriptions.
 

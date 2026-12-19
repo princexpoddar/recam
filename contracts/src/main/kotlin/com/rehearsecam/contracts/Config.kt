@@ -72,6 +72,7 @@ data class ShotSpec(
     val videoStop: VideoStop = VideoStop.MANUAL,
     // durationS estimates storage. Only an explicit timed stop may limit a recording.
     val stopAfterSeconds: Int? = null,
+    val afterThumbSeconds: Int = 0,
 ) {
     val isPhoto: Boolean get() = medium == Medium.PHOTO || medium == null && profile in setOf(Profile.TRAVEL, Profile.PRODUCT)
     val tracksObject: Boolean get() = subject != Subject.PERSON

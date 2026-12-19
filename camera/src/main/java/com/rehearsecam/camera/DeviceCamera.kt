@@ -27,6 +27,7 @@ import java.util.concurrent.Executors
 class DeviceCamera(private val context: Context, private val owner: LifecycleOwner,
     private val view: PreviewView, private val analyze: (ImageProxy, Float, Boolean) -> Unit,
     private val closeAnalyzer: () -> Unit, private val analysisError: (String) -> Unit) : AutoCloseable {
+    @Volatile var recordingAudio: ((java.nio.ByteBuffer, Int, Int) -> Unit)? = null
     private val main = ContextCompat.getMainExecutor(context)
     private val cameraDispatcher = main.asCoroutineDispatcher()
     private val worker = Executors.newSingleThreadExecutor()
@@ -126,7 +127,7 @@ class DeviceCamera(private val context: Context, private val owner: LifecycleOwn
             } finally { image.close() }
         }
         still = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
-        val recorder = Recorder.Builder().setQualitySelector(QualitySelector.fromOrderedList(
+        val recorder = Recorder.Builder().observeRecordingAudio { recordingAudio }.setQualitySelector(QualitySelector.fromOrderedList(
             if (streamRetries == 0) listOf(Quality.UHD, Quality.FHD, Quality.HD, Quality.SD) else listOf(Quality.HD,Quality.SD),
             FallbackStrategy.lowerQualityOrHigherThan(Quality.HD))).build()
         video = VideoCapture.Builder(recorder).apply {

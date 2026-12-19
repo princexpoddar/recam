@@ -11,6 +11,15 @@ class CapturePlannerTest {
     private fun ask(text: String, shot: ShotSpec = video, vararg pending: PlanQuestion) =
         CapturePlanner.plan(shot,text,pending.toList(),firstTurn = pending.isEmpty())
 
+    @Test fun gestureCanTriggerACountdownBeforeRecording() {
+        val turn = ask("when I show thumb, start after 3 seconds and when palm is shown, stop it")
+        assertEquals(VideoStart.THUMB, turn.shot.videoStart)
+        assertEquals(3, turn.shot.afterThumbSeconds)
+        assertEquals(VideoStop.PALM, turn.shot.videoStop)
+        assertTrue(turn.questions.isEmpty())
+        assertEquals(0, ask("Thumbs up", turn.shot, START).shot.afterThumbSeconds)
+    }
+
     @Test fun straightforwardBriefDoesNotStartAQuestionnaire() {
         val turn = ask("Film my practice")
         assertTrue(turn.questions.isEmpty())

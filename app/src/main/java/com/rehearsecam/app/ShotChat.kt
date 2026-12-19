@@ -1,6 +1,11 @@
 package com.rehearsecam.app
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -39,7 +44,6 @@ internal suspend fun editShot(input: String, session: SessionController, modelTu
     result.region?.let(session::askForRegion)
     session.planQuestions(result.questions)
     val question = result.questions.firstOrNull()?.prompt
-    if (question != null && result.questions == pending && original == result.shot && result.note.isEmpty()) return
     session.reply(text,listOfNotNull(result.note.takeIf { it.isNotBlank() },question ?: ShotPlanner.describe(session.spec)).joinToString(" "))
 }
 
@@ -49,7 +53,7 @@ internal fun ShotChat(session: SessionController, controls: CameraControls, subm
     Disclosure("Plan my shot",session.plannerOpen,{ session.showPlanner(!session.plannerOpen) }) { PlanContent(session, controls, submit) }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun ColumnScope.PlanContent(session: SessionController, controls: CameraControls, submit: (String) -> Unit) {
     run {
@@ -62,6 +66,18 @@ internal fun ColumnScope.PlanContent(session: SessionController, controls: Camer
             draft = ""
             submit(answer)
         }
+        val confirmation = remember { BringIntoViewRequester() }
+        LaunchedEffect(last, controls.planning) {
+            if (last != null && !controls.planning) confirmation.bringIntoView()
+        }
+        if (controls.planning) {
+            Text("Reading your request…", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        } else if (last != null) {
+            Text("You asked: ${last.first}", style = MaterialTheme.typography.bodyMedium)
+            Text("Current plan: ${ShotPlanner.describe(session.spec)}",
+                Modifier.bringIntoViewRequester(confirmation).semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.titleMedium)
+        }
         if (question != null) {
             val response = last?.second?.takeIf { it.endsWith(question.prompt) } ?: question.prompt
             Text(response,style = MaterialTheme.typography.titleMedium,color = Tokens.fg)
@@ -70,7 +86,7 @@ internal fun ColumnScope.PlanContent(session: SessionController, controls: Camer
                 GhostButton("Skip",{ session.planQuestions(session.questions.drop(1)) })
             }
         } else {
-            if (last != null) Caption("Last edit · ${last.first}")
+            if (last != null && last.second != ShotPlanner.describe(session.spec)) Caption(last.second)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val shot = session.spec
                 val timing = PlanQuestion.timing(shot)
@@ -91,7 +107,7 @@ internal fun ColumnScope.PlanContent(session: SessionController, controls: Camer
             colors = fieldColors(), maxLines = 3)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlineButton(if (controls.listening) "Finish speaking" else "Speak", { controls.dictate?.invoke() }, compact=true)
-            OutlineButton("Apply", { send(draft) }, enabled = draft.isNotBlank(), compact = true)
+            OutlineButton("Apply", { send(draft) }, enabled = draft.isNotBlank() && !controls.planning, compact = true)
             if (session.canUndo) GhostButton("Undo",session::undoEdit)
             if (last != null) GhostButton("Reset",session::resetPlan)
         }

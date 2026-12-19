@@ -36,5 +36,21 @@ internal fun loadSpeechModel(context: Context, locale: Locale): Model {
             if (stage.exists()) stage.deleteRecursively()
         }
     }
+    // Some CameraX profiles record 8 kHz speech. Kaldi can resample it if the model permits it.
+    // Apply this to existing installations too, before constructing the native model.
+    if (locale.language == "en") {
+        val config = android.util.AtomicFile(File(ready, "conf/mfcc.conf"))
+        val settings = config.openRead().bufferedReader().use { it.readText() }
+        if ("--allow-upsample=true" !in settings.lineSequence()) {
+            val output = config.startWrite()
+            try {
+                output.write((settings.trimEnd() + "\n--allow-upsample=true\n").toByteArray())
+                config.finishWrite(output)
+            } catch (failure: Throwable) {
+                config.failWrite(output)
+                throw failure
+            }
+        }
+    }
     return Model(ready.absolutePath)
 }

@@ -28,7 +28,7 @@ internal fun cameraAction(controls: CameraControls, scope: CoroutineScope, run: 
 }
 
 internal fun dispatch(command: Command, session: SessionController, controls: CameraControls, scope: CoroutineScope) {
-    if (controls.busy) return
+    if (controls.busy || session.exportingVersion != null) return
     if (command == Command.Again && session.state == REVIEW) { session.advance(); return }
     val device = controls.camera ?: return
     when (command) {
@@ -71,6 +71,7 @@ internal fun InputPanel(controls: CameraControls, language: Lang, stage: Session
     val input = remember(context) { OnDeviceInput(context, { text, held -> if (held) latest(text) else latestHeard(text) },
         { controls.message = it }, {
             voiceState = it
+            controls.voiceReady = it == VoiceState.LISTENING
             if (it == VoiceState.FAILED || it == VoiceState.IDLE) controls.listening = false
             controls.preparingVoice = it == VoiceState.PREPARING
         }, { buffer, count -> controls.voiceMeter?.accept(buffer, count) }) }
@@ -90,7 +91,7 @@ internal fun InputPanel(controls: CameraControls, language: Lang, stage: Session
     }
     val canListen = micGranted && resumed == androidx.lifecycle.Lifecycle.State.RESUMED &&
         !(stage == ARMED && controls.busy) &&
-        stage in listOf(PREFLIGHT, SETUP, REHEARSAL, ARMED, REVIEW)
+        stage in listOf(PREFLIGHT, SETUP, REHEARSAL, ARMED, CAPTURE, REVIEW)
     DisposableEffect(input, activity, canListen, stage, language) {
         activity?.talkKey = when {
             stage == CAPTURE -> { down -> if (down && !controls.busy) controls.stop() }
@@ -103,8 +104,12 @@ internal fun InputPanel(controls: CameraControls, language: Lang, stage: Session
         onDispose { activity?.talkKey = null; controls.listening = false; input.pause() }
     }
     val active = handsFree && canListen && !planning
-    LaunchedEffect(input, active, language, stage) {
-        input.handsFree(if (active) locale else null)
+    val device = controls.camera
+    DisposableEffect(input, active, language, stage, device) {
+        val stream = if (active && stage == CAPTURE && device != null) com.rehearsecam.voice.RecordingSpeech() else null
+        device?.recordingAudio = stream?.let { it::accept }
+        input.handsFree(if (active && (stage != CAPTURE || stream != null)) locale else null, stream)
+        onDispose { device?.recordingAudio = null }
     }
     DisposableEffect(controls, voiceState) {
         controls.handsFree = voiceState == VoiceState.PREPARING || voiceState == VoiceState.LISTENING
@@ -138,8 +143,8 @@ internal fun InputPanel(controls: CameraControls, language: Lang, stage: Session
             voiceState == VoiceState.PREPARING -> "Preparing offline voice…"
             controls.listening -> "Listening. Release the button to finish."
             active && voiceState == VoiceState.LISTENING -> "Listening for commands. Say \"rehearse\", \"check\", \"start\" or \"take three photos\". " +
-                "Press a volume button to stop a take."
-            handsFree && stage == CAPTURE -> "Paused while recording. Press a volume button to stop."
+                "Say stop recording to finish a take."
+            handsFree && stage == CAPTURE -> "Say stop recording or press a volume button."
             else -> "Hold a volume or headset button to speak. Try \"rehearse\", \"start\" or \"take three photos\"."
         }, color = if (controls.listening || active) Tokens.brand else Tokens.mutedFg)
         if (!micGranted) OutlineButton("Allow microphone", { requestMic.launch(android.Manifest.permission.RECORD_AUDIO) }, compact = true)

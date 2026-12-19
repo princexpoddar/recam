@@ -30,11 +30,15 @@ internal class CaptureCues {
             else -> { reset(); return Signal.NONE }
         }
         val now = frame.tNanos
-        if (watch != mode || now - last !in 0..400_000_000L) reset()
+        // The hand detector targets 5 Hz, but slower devices can miss a sample.
+        val maxGap = if (mode == Watch.THUMB) 650_000_000L else 400_000_000L
+        if (watch != mode || now - last !in 0..maxGap) reset()
         if (mode != Watch.FRAME && !frame.freshHands) return Signal.NONE
         val target = if (mode == Watch.PALM) Gesture.OPEN_PALM else Gesture.THUMB_UP
+        // A steady thumbs-up can settle near 0.69. The armed hold confirms intent over multiple frames.
+        val minConfidence = if (mode == Watch.THUMB) .65f else .8f
         val hand = if (mode == Watch.FRAME) null else frame.hands.firstOrNull {
-            it.gesture == target && it.gestureScore >= .8f && (left == null || left == it.isLeft)
+            it.gesture == target && it.gestureScore >= minConfidence && (left == null || left == it.isLeft)
         }
         if (if (mode == Watch.FRAME) !framed else hand == null) {
             reset()
