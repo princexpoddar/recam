@@ -132,14 +132,15 @@ suspend fun scanRecordedSubjects(context: Context, uri: Uri, region: NormRect?):
     } finally { reader.release() }
 }
 
-suspend fun saveVideoCover(context: Context, uri: Uri, atMs: Long): Uri = withContext(Dispatchers.IO) {
+suspend fun saveVideoCover(context: Context, uri: Uri, atMs: Long, look: PhotoLook? = null): Uri = withContext(Dispatchers.IO) {
     val reader = MediaMetadataRetriever()
     try {
         reader.setDataSource(context, uri)
         val image = requireNotNull(reader.getScaledFrameAtTime(atMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST, 1920, 1920)) {
             "Could not read the cover frame"
         }
-        try { saveJpeg(context, image, "Solake-cover-${System.currentTimeMillis()}.jpg") }
-        finally { image.recycle() }
+        val styled = if (look == null) image else withLook(image, look).also { image.recycle() }
+        try { saveJpeg(context, styled, "Solake-cover-${System.currentTimeMillis()}.jpg") }
+        finally { styled.recycle() }
     } finally { reader.release() }
 }

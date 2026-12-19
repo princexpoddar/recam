@@ -28,6 +28,67 @@ internal object CreativeCuts {
         box.x0 >= key.cx-key.w/2 && box.x1 <= key.cx+key.w/2 &&
         box.y0 >= key.cy-key.h/2 && box.y1 <= key.cy+key.h/2
 
+    /** Room kept above the eyes when a crop is too short for the whole body, as a share of the source height. */
+    private const val HEADROOM = .085f
+
+    private fun nearest(values: List<Float?>): List<Float>? {
+        if (values.all { it == null }) return null
+        val out = values.toMutableList()
+        for (i in 1..out.lastIndex) if (out[i] == null) out[i] = out[i-1]
+        for (i in out.lastIndex-1 downTo 0) if (out[i] == null) out[i] = out[i+1]
+        return out.map { requireNotNull(it) }
+    }
+
+    /** Stays still inside a dead zone, then eases after the subject so the crop pans instead of jumping. */
+    private fun smooth(target: List<Float>, seconds: List<Double>, deadZone: Float): List<Float> {
+        var held = target.first()
+        val steps = target.map { held = held.coerceIn(it-deadZone, it+deadZone); held }
+        var from = 0
+        return steps.indices.map { i ->
+            while (seconds[i]-seconds[from] > 1.0) from++
+            var total = 0.0; var sum = 0.0; var j = from
+            while (j < steps.size && seconds[j]-seconds[i] <= 1.0) {
+                val d = (seconds[j]-seconds[i])/.4
+                val weight = exp(-d*d/2)
+                total += weight; sum += weight*steps[j]; j++
+            }
+            (sum/total).toFloat()
+        }
+    }
+
+    /**
+     * The largest [ratio] crop of the source, following the subject for the whole take. Frames with no detection hold
+     * the nearest known position, and a take with nobody in it is cropped around its centre. When the subject is
+     * larger than the crop, it keeps the head in view rather than the middle of the body.
+     */
+    fun follow(frames: List<FrameObs>, offsetNs: Long, ratio: Float, source: Float, tracksObject: Boolean): List<CropKey> {
+        val centre = crop(null, ratio, source, false)
+        val origin = (frames.firstOrNull()?.tNanos ?: return listOf(centre)) - offsetNs
+        val boxes = frames.map { subject(it, tracksObject) }
+        val xs = nearest(frames.indices.map { i -> boxes[i]?.let { box ->
+            val middle = (box.x0+box.x1)/2
+            if (box.x1-box.x0 <= centre.w || tracksObject) middle else head(frames[i])?.let { (it.x0+it.x1)/2 } ?: middle
+        } }) ?: return listOf(centre)
+        val ys = nearest(frames.indices.map { i -> boxes[i]?.let { box ->
+            val middle = (box.y0+box.y1)/2
+            if (box.y1-box.y0+HEADROOM <= centre.h || tracksObject) middle
+            else (head(frames[i])?.y0 ?: box.y0) - HEADROOM + centre.h/2
+        } }) ?: return listOf(centre)
+        val seconds = frames.map { (it.tNanos-origin)/1e9 }
+        fun inside(value: Float, size: Float) = value.coerceIn(size/2, maxOf(size/2, 1f-size/2))
+        val cx = smooth(xs.map { inside(it, centre.w) }, seconds, centre.w*.08f)
+        val cy = smooth(ys.map { inside(it, centre.h) }, seconds, centre.h*.08f)
+        val keys = frames.indices.map { i ->
+            centre.copy(tNanos = frames[i].tNanos-origin, cx = inside(cx[i], centre.w), cy = inside(cy[i], centre.h))
+        }
+        return if (keys.first().tNanos > 0) listOf(keys.first().copy(tNanos = 0)) + keys else keys
+    }
+
+    fun subject(frame: FrameObs, tracksObject: Boolean): NormRect? =
+        if (tracksObject) frame.objectBox else frame.pose?.let(::bounds) ?: frame.face?.box
+
+    private fun head(frame: FrameObs): NormRect? = frame.pose?.let { bounds(it.take(11)) } ?: frame.face?.box
+
     private fun feet(frame: FrameObs): NormRect? {
         val pose = frame.pose ?: return null
         val points = (27..32).mapNotNull(pose::getOrNull)

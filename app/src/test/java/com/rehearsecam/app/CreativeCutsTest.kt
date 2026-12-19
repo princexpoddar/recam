@@ -49,4 +49,35 @@ class CreativeCutsTest {
         assertEquals(.5f,(result.y0+result.y1)/2,.001f)
         assertEquals(81f/256f,result.y1-result.y0,.001f)
     }
+
+    private fun person(ms: Long, x: Float, top: Float = .1f, bottom: Float = .95f) = frame(ms).copy(pose = List(33) { i ->
+        when { i < 11 -> Lm(x+(i%3-1)*.01f, top+.01f*(i%2)); i >= 27 -> Lm(x, bottom); else -> Lm(x+(i%2*2-1)*.05f, (top+bottom)/2) }
+    })
+
+    @Test fun fullBodyInPortraitStillGetsARealWideCropWithTheHeadInView() {
+        val keys = CreativeCuts.follow((0..20).map { person(it*200L, .5f) }, 0, 16f/9, 9f/16, false)
+        assertTrue(keys.all { it.w == 1f && it.h < .33f })
+        assertTrue(keys.all { it.cy-it.h/2 < .1f && it.cy+it.h/2 > .3f })
+    }
+
+    @Test fun missedDetectionsHoldTheCropInsteadOfDroppingIt() {
+        val frames = (0..40).map { if (it in 10..15 || it == 0) frame(it*100L) else person(it*100L, .7f) }
+        val keys = CreativeCuts.follow(frames, 0, 9f/16, 16f/9, false)
+        assertTrue(keys.all { kotlin.math.abs(it.cx-.7f) < .03f && it.w < .33f })
+    }
+
+    @Test fun verticalCropFollowsAWalkSmoothlyAndStaysInsideTheSource() {
+        val frames = (0..100).map { person(it*100L, .05f+.9f*it/100) }
+        val keys = CreativeCuts.follow(frames, 250_000_000L, 9f/16, 16f/9, false)
+        assertEquals(0L, keys.first().tNanos)
+        assertTrue(keys.all { it.cx-it.w/2 >= -1e-5f && it.cx+it.w/2 <= 1.00001f })
+        assertTrue(keys.zipWithNext().all { (a, b) -> b.cx >= a.cx-1e-5f && b.cx-a.cx < .02f })
+        assertTrue(keys.last().cx - keys.first().cx > .5f)
+    }
+
+    @Test fun emptySceneIsCroppedAroundItsCentre() {
+        val keys = CreativeCuts.follow((0..5).map { frame(it*100L) }, 0, 16f/9, 9f/16, false)
+        assertTrue(keys.all { it.cx == .5f && it.cy == .5f && it.w == 1f })
+        assertEquals(1, CreativeCuts.follow(emptyList(), 0, 16f/9, 9f/16, false).size)
+    }
 }

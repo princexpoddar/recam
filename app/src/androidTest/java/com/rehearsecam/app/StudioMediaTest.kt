@@ -59,7 +59,17 @@ class StudioMediaTest {
             assertEquals(0L, photo.durationMs)
             val cut = makeVersion(context, session, uri, report, Version.PROMO)
             created += cut.uri
-            assertTrue(cut.note.contains("borders"))
+            // The bars clip has nobody in it: the crop still fills the vertical frame instead of adding borders.
+            val strip = android.media.MediaMetadataRetriever().run {
+                try { setDataSource(context, cut.uri); requireNotNull(getFrameAtTime(0)) } finally { release() }
+            }
+            val edges = listOf(strip.height/40, strip.height*39/40).flatMap { y -> (1..9).map { strip.getPixel(strip.width*it/10, y) } }
+            assertTrue(edges.any { android.graphics.Color.luminance(it) > .02f })
+            strip.recycle()
+            val same = makeVersion(context, session, uri, report, Version.WIDE)
+            created += same.uri
+            assertNotEquals(uri, same.uri)
+            assertEquals(source.width, videoInfo(context, same.uri).width)
             val exported = videoInfo(context, cut.uri)
             assertTrue(exported.height > exported.width)
             assertTrue(kotlin.math.abs(exported.durationMs - source.durationMs) < 200)

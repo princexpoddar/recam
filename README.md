@@ -31,13 +31,13 @@ Solake checks the **widest move** while there’s still time to change the shot.
 2. Open **Describe your shot**. Try “Film my footwork. Start in five seconds and record for thirty seconds.” Or tap **Guide me** to choose framing, start and stop one at a time. Tap **Skip** to keep a setting.
 3. For a tabletop photo, try “Three photos of my watch with no filter.” Tap the watch in the preview to track it. Pick a timer or **When ready** under **Shot options** for hands-free capture.
 4. For a moving shot, **Rehearse** checks your widest move before recording. You can also record immediately. Use **Guidance** to choose visual, spoken or quiet directions.
-5. Review clips in **Moments to check**. Photos appear in **Photo studio**. A requested filter saves an edited copy alongside the original.
+5. Review clips in **Moments to check**. Photos appear in **Photo studio**. **Touch up** applies the light and colour changes Solake suggests for that photo, and **Adjust** opens sliders for brightness, contrast, highlights, shadows, white and black point, warmth, tint, saturation and sharpness. Edits save as a copy alongside the original.
 
 ### Make several cuts from one take
 
 - Open **Studio tools** and turn on **Preview both formats**. Hold the phone the way you want the original to look. **Check my widest move** gives you five seconds to see whether the tracked subject fits both crops.
 - Choose a reference photo or video to overlay its composition. Video guides loop up to eight frames from the first 12 seconds. Match a person by position and size, or mark the same object in both shots. **Match reference zoom** adjusts the lens once.
-- After recording, **Make creator pack** saves a landscape version, a vertical version, a short promo and a cover. A matching original counts as one version. When the tracked subject cannot fit a crop, Solake adds borders to keep the full shot.
+- After recording, **Make creator pack** saves a landscape version, a vertical version, a short promo and a cover. Crops fill the screen and follow you. When your whole body cannot fit, the crop keeps your head in view. Pick a **Filter** first to apply it to every version.
 - **Footwork close-up** follows visible feet. **Studio edit** switches between a face, moving hands and a marked table detail. In Tabletop video mode, use **Mark ingredient or dish** before recording. Both edits return to the wide view where tracking drops.
 
 <details open>

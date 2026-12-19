@@ -132,12 +132,22 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
     internal val versionErrors = androidx.compose.runtime.mutableStateMapOf<Version, String>()
     internal var exportingVersion by mutableStateOf<Version?>(null)
         private set
+    /** The filter applied to every exported version of this take. */
+    internal var versionLook by mutableStateOf("Original")
+        private set
+    internal fun chooseVersionLook(name: String) {
+        if (name == versionLook || exportJob?.isActive == true) return
+        versionLook = name
+        savedVersions.clear()
+        versionErrors.clear()
+    }
     private var exportJob: kotlinx.coroutines.Job? = null
     private var reviewAudio: java.util.NavigableMap<Long, AudioObs>? = null
     private fun clearExports() {
         exportJob?.cancel()
         exportJob = null
         exportingVersion = null
+        versionLook = "Original"
         savedVersions.clear()
         versionErrors.clear()
         scannedMedia = null
@@ -154,7 +164,10 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
                     versionErrors.remove(version)
                     try { savedVersions[version] = makeVersion(context.applicationContext, this@SessionController, uri, report, version) }
                     catch (c: kotlinx.coroutines.CancellationException) { throw c }
-                    catch (e: Exception) { versionErrors[version] = e.message ?: "Could not save this version." }
+                    catch (e: Exception) {
+                        android.util.Log.w("SessionController", "Couldn't save $version", e)
+                        versionErrors[version] = e.message ?: "Could not save this version."
+                    }
                 }
             } finally { if (media == uri) exportingVersion = null }
         }
@@ -294,7 +307,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         if (id == sessionId) { studioSpec = shot; studioPhoto = photos.singleOrNull() }
         if (shot.bothOrientations && photos.isNotEmpty()) {
             val cuts = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                photos.flatMap { runCatching { com.rehearsecam.perception.saveBothOrientations(camera.applicationContext, it, !shot.tracksObject) }
+                photos.flatMap { runCatching { com.rehearsecam.perception.saveBothOrientations(camera.applicationContext, it, !shot.tracksObject, lookFor(shot)) }
                     .onFailure { android.util.Log.w("SessionController", "Couldn't cut both orientations", it) }.getOrDefault(emptyList()) }
             }
             if (id == sessionId) orientationCuts = cuts
@@ -318,9 +331,7 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
                 archive?.submit { ranked.forEach { (uri, rank) -> rankPhoto(uri, rank) } }
             }
         }
-        val selectedLook = com.rehearsecam.perception.PhotoLooks.all.find {
-            it.name == shot.look && it != com.rehearsecam.perception.PhotoLooks.ORIGINAL
-        }
+        val selectedLook = lookFor(shot)
         if (selectedLook != null) {
             for (uri in photos) {
                 val edited = try {
@@ -334,6 +345,10 @@ class SessionController @Inject constructor(private val engine: Engine, val arch
         }
         if (id == sessionId) studioPhoto = (if (photos.size > 1) bestPhotos.firstOrNull()?.first else null) ?: photos.lastOrNull()
         return photos.size
+    }
+
+    private fun lookFor(shot: ShotSpec) = com.rehearsecam.perception.PhotoLooks.all.find {
+        it.name == shot.look && it != com.rehearsecam.perception.PhotoLooks.ORIGINAL
     }
 
     fun crops(aspect: Aspect, width: Int, height: Int): List<CropKey> {

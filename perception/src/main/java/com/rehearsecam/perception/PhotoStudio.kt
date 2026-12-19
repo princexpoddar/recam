@@ -15,7 +15,7 @@ import com.google.mediapipe.framework.image.ByteBufferExtractor
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.imagesegmenter.ImageSegmenter
 
-/** A small upright copy of a saved photo, its person mask, a background-blurred copy and the advice for it. */
+/** A small upright copy of a saved photo, its person mask, a background-blurred copy, the advice and a suggested touch-up. */
 class PhotoAnalysis(
     val preview: Bitmap,
     val blurredPreview: Bitmap?,
@@ -24,6 +24,7 @@ class PhotoAnalysis(
     val maskHeight: Int,
     val stats: SceneStats,
     val advice: PhotoAdvice,
+    val touchUp: PhotoEdit,
 )
 
 private fun decode(context: Context, uri: Uri, longest: Int): Bitmap =
@@ -62,7 +63,9 @@ fun analyzePhoto(context: Context, uri: Uri, person: Boolean = true): PhotoAnaly
     val stats = PhotoAdvisor.stats(pixels, preview.width, preview.height, mask, mw, mh)
     val advice = PhotoAdvisor.advise(stats)
     val blurred = if (stats.backgroundClutter != null) mask?.let { blurBackground(preview, it, mw, mh) } else null
-    return PhotoAnalysis(preview, blurred, if (stats.backgroundClutter != null) mask else null, mw, mh, stats, advice)
+    val subject = if (stats.backgroundClutter != null) mask else null
+    val touchUp = PhotoEditor.suggest(pixels, preview.width, preview.height, subject, mw, mh, keepColour = !person)
+    return PhotoAnalysis(preview, blurred, subject, mw, mh, stats, advice, touchUp)
 }
 
 private fun softBlur(source: Bitmap): Bitmap {
@@ -101,18 +104,52 @@ fun blurBackground(source: Bitmap, mask: FloatArray, mw: Int, mh: Int): Bitmap {
     return Bitmap.createBitmap(sharp, w, h, Bitmap.Config.ARGB_8888)
 }
 
-/** Renders [look] (and optionally the background blur) on a full-size copy and saves it to Pictures/Solake. */
-fun saveEditedPhoto(context: Context, uri: Uri, look: PhotoLook, blur: Boolean, analysis: PhotoAnalysis? = null): Uri {
+/** [source] with [look] applied, as a new bitmap. */
+internal fun withLook(source: Bitmap, look: PhotoLook): Bitmap {
+    val out = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+    Canvas(out).drawBitmap(source, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply {
+        colorFilter = ColorMatrixColorFilter(ColorMatrix(look.matrix))
+    })
+    return out
+}
+
+/** [source] with the slider adjustments and the look applied, as a new bitmap. Runs on a background thread. */
+fun renderEdit(source: Bitmap, edit: PhotoEdit, look: PhotoLook): Bitmap {
+    if (edit.isNeutral) return withLook(source, look)
+    val pixels = IntArray(source.width*source.height)
+    source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+    return Bitmap.createBitmap(PhotoEditor.render(pixels, source.width, source.height, edit, look),
+        source.width, source.height, Bitmap.Config.ARGB_8888)
+}
+
+/** The 9:16 and 16:9 cuts of [image], vertical first, framed on the person in [analysis]. */
+fun orientationCuts(image: Bitmap, analysis: PhotoAnalysis?): List<Bitmap> {
+    val spot = analysis?.mask?.let { Reframe.subject(it, analysis.maskWidth, analysis.maskHeight) }
+    return listOf(Reframe.VERTICAL, Reframe.HORIZONTAL).map { aspect ->
+        val (left, top, w, h) = Reframe.crop(image.width, image.height, aspect, spot).toList()
+        val cut = Bitmap.createBitmap(image, left, top, w, h)
+        if (cut === image) image.copy(Bitmap.Config.ARGB_8888, false) else cut
+    }
+}
+
+/**
+ * Renders [edit] and [look] (and optionally the background blur) on a full-size copy and saves it to Pictures/Solake.
+ * With [bothOrientations] the edited vertical and horizontal cuts are saved as well.
+ */
+fun saveEditedPhoto(context: Context, uri: Uri, look: PhotoLook, blur: Boolean, analysis: PhotoAnalysis? = null,
+    edit: PhotoEdit = PhotoEdit(), bothOrientations: Boolean = false): Uri {
     val full = decode(context, uri, 2400)
     val base = if (blur && analysis?.mask != null) blurBackground(full, analysis.mask, analysis.maskWidth, analysis.maskHeight)
         .also { full.recycle() } else full
-    val out = Bitmap.createBitmap(base.width, base.height, Bitmap.Config.ARGB_8888)
-    Canvas(out).drawBitmap(base, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply {
-        colorFilter = ColorMatrixColorFilter(ColorMatrix(look.matrix))
-    })
+    val out = renderEdit(base, edit, look)
     base.recycle()
+    val style = if (edit.isNeutral) look.name.lowercase() else if (look === PhotoLooks.ORIGINAL) "edited" else "edited-${look.name.lowercase()}"
+    val stamp = System.currentTimeMillis()
     try {
-        return saveJpeg(context, out, "Solake-${look.name.lowercase()}${if (blur) "-blur" else ""}-${System.currentTimeMillis()}.jpg")
+        if (bothOrientations) orientationCuts(out, analysis).zip(listOf("vertical", "horizontal")).forEach { (cut, name) ->
+            try { saveJpeg(context, cut, "Solake-$name-$style-$stamp.jpg") } finally { cut.recycle() }
+        }
+        return saveJpeg(context, out, "Solake-$style${if (blur) "-blur" else ""}-$stamp.jpg")
     } finally { out.recycle() }
 }
 
@@ -136,10 +173,11 @@ internal fun saveJpeg(context: Context, image: Bitmap, name: String): Uri {
 
 /**
  * Saves a 9:16 vertical and a 16:9 horizontal photo cut from one full-frame shot, both framed on the person
- * when [person] is true. Returns the vertical, then the horizontal. Runs on a background thread.
+ * when [person] is true and coloured with [look]. Returns the vertical, then the horizontal. Runs on a background thread.
  */
-fun saveBothOrientations(context: Context, uri: Uri, person: Boolean = true): List<Uri> {
-    val full = decode(context, uri, 4032)
+fun saveBothOrientations(context: Context, uri: Uri, person: Boolean = true, look: PhotoLook? = null): List<Uri> {
+    val original = decode(context, uri, 4032)
+    val full = if (look == null) original else withLook(original, look).also { original.recycle() }
     try {
         val spot = if (!person) null else {
             val small = Bitmap.createScaledBitmap(full, 512 * full.width / maxOf(full.width, full.height),

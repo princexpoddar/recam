@@ -483,7 +483,8 @@ private fun CameraSheets(session: SessionController, controls: CameraControls, s
         CameraSheet.STUDIO -> session.studioPhoto?.let { uri ->
             Sheet({ controls.sheet = null }) {
                 PhotoStudio(uri, controls, session.language, session.studioSpec)
-                if (session.orientationCuts.isNotEmpty()) {
+                // A single photo's cuts are shown in the studio card, with the current edit applied.
+                if (session.orientationCuts.size > 2) {
                     SectionHeader("Vertical and horizontal", "${session.orientationCuts.size} saved")
                     session.orientationCuts.chunked(2).forEach { pair ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
@@ -590,7 +591,7 @@ private fun CameraTools(session: SessionController, controls: CameraControls, sc
 
 /** One orientation cut, at its own aspect ratio, labelled with it. */
 @Composable
-private fun CutPreview(uri: android.net.Uri, label: String, modifier: Modifier) {
+internal fun CutPreview(uri: android.net.Uri, label: String, modifier: Modifier) {
     val resolver = LocalContext.current.contentResolver
     val thumb by produceState<android.graphics.Bitmap?>(null, uri) {
         value = withContext(Dispatchers.IO) { runCatching { resolver.loadThumbnail(uri, android.util.Size(640, 640), null) }.getOrNull() }
